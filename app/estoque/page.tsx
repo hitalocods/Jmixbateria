@@ -1,299 +1,327 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import Navbar from '@/components/Navbar';
-import Sidebar from '@/components/Sidebar';
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  Battery,
+  Search,
+  Plus,
+  Edit,
+  Trash2,
+  AlertCircle,
+} from 'lucide-react';
 import ProductModal from '@/components/ProductModal';
 import POSModal from '@/components/POSModal';
 import { useProducts } from '@/components/ProductsContext';
 import { Product } from '@/lib/db';
-import { 
-  Battery, 
-  Search, 
-  Plus, 
-  Filter, 
-  Edit, 
-  Trash2,
-  CheckCircle,
-  AlertTriangle
-} from 'lucide-react';
+import { AppShell } from '@/components/ui/AppShell';
+import { Card, Skeleton } from '@/components/ui/Card';
+import { Pill } from '@/components/ui/Pill';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Input } from '@/components/ui/Input';
+import { TableContainer, TableHead, TableBody, TableRow, Th, Td } from '@/components/ui/Table';
 
 export default function EstoquePage() {
   const [sessionUser, setSessionUser] = useState<any>(null);
   const { products: allProducts, loading: productsLoading, refresh: refreshProducts } = useProducts();
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [brandFilter, setBrandFilter] = useState('TODAS');
-  
+  const [statusFilter, setStatusFilter] = useState<'TODOS' | 'OK' | 'BAIXO' | 'ZERADO'>('TODOS');
+
   const [isProductModalOpen, setIsProductModalOpen] = useState(false);
   const [productToEdit, setProductToEdit] = useState<Product | null>(null);
-
   const [isPOSOpen, setIsPOSOpen] = useState(false);
 
-  const fetchData = async (forceRefresh = false) => {
-    try {
-      const requests: Promise<any>[] = [fetch('/api/auth/me')];
-      if (forceRefresh) requests.push(refreshProducts(true));
-      const [resMe] = await Promise.all(requests);
-      if (resMe.ok) setSessionUser(await resMe.json());
-    } catch (err) {
-      console.error('Erro ao buscar baterias:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    void fetchData(false);
+    const loadSession = async () => {
+      try {
+        const resMe = await fetch('/api/auth/me');
+        if (resMe.ok) {
+          const dataMe = await resMe.json();
+          setSessionUser(dataMe.user || dataMe);
+        }
+      } catch (err) {
+        console.error('Erro ao carregar sessão:', err);
+        setErrorMsg('Não foi possível validar sua sessão.');
+      } finally {
+        setLoading(false);
+      }
+    };
+    void loadSession();
   }, []);
 
-  const safeProducts = Array.isArray(allProducts) ? allProducts.filter(p => p.tipo === 'NOVA') : [];
+  const safeProducts = useMemo(
+    () => (Array.isArray(allProducts) ? allProducts.filter((p) => p.tipo === 'NOVA') : []),
+    [allProducts]
+  );
+
   const isAdmin = sessionUser?.role === 'ADMIN';
 
-  const marcasDisponiveis = ['TODAS', ...Array.from(new Set(safeProducts.map(p => p.marca ? p.marca.toUpperCase() : '')))].filter(Boolean);
+  const marcasDisponiveis = useMemo(
+    () =>
+      [
+        'TODAS',
+        ...Array.from(
+          new Set(safeProducts.map((p) => (p.marca ? p.marca.toUpperCase() : '')))
+        ),
+      ].filter(Boolean),
+    [safeProducts]
+  );
 
-  const filteredProducts = safeProducts.filter(p => {
-    const matchesSearch = (p.marca && p.marca.toLowerCase().includes(searchTerm.toLowerCase())) ||
-                          (p.modelo && p.modelo.toLowerCase().includes(searchTerm.toLowerCase())) ||
-                          (p.amperagem && p.amperagem.toString().includes(searchTerm)) ||
-                          (p.codigoSKU && p.codigoSKU.includes(searchTerm));
-    
-    const matchesBrand = brandFilter === 'TODAS' || (p.marca && p.marca.toUpperCase().includes(brandFilter));
-    return matchesSearch && matchesBrand;
-  });
+  const filteredProducts = useMemo(() => {
+    return safeProducts.filter((p) => {
+      const term = searchTerm.toLowerCase();
+      const matchesSearch =
+        (p.marca && p.marca.toLowerCase().includes(term)) ||
+        (p.modelo && p.modelo.toLowerCase().includes(term)) ||
+        (p.amperagem && p.amperagem.toString().includes(term)) ||
+        (p.codigoSKU && p.codigoSKU.toLowerCase().includes(term));
+
+      const matchesBrand =
+        brandFilter === 'TODAS' || (p.marca && p.marca.toUpperCase() === brandFilter);
+
+      const matchesStatus =
+        statusFilter === 'TODOS' ||
+        (statusFilter === 'ZERADO' && p.estoque <= 0) ||
+        (statusFilter === 'BAIXO' && p.estoque > 0 && p.estoque <= p.estoqueMinimo) ||
+        (statusFilter === 'OK' && p.estoque > p.estoqueMinimo);
+
+      return matchesSearch && matchesBrand && matchesStatus;
+    });
+  }, [safeProducts, searchTerm, brandFilter, statusFilter]);
 
   const handleDeleteProduct = async (id: string, modelo: string) => {
     if (!confirm(`Tem certeza que deseja excluir a bateria ${modelo}?`)) return;
-
+    setErrorMsg('');
     try {
       const res = await fetch(`/api/produtos/${id}`, { method: 'DELETE' });
-      if (res.ok) {
-        await refreshProducts(true);
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || 'Erro ao excluir bateria.');
       }
-    } catch (err) {
-      console.error('Erro ao excluir:', err);
+      await refreshProducts(true);
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Erro ao excluir bateria.');
     }
   };
 
+  const getStockBadge = (p: Product) => {
+    if (p.estoque <= 0) return <Badge variant="danger">Zerado</Badge>;
+    if (p.estoque <= p.estoqueMinimo) return <Badge variant="warning">Baixo ({p.estoque})</Badge>;
+    return <Badge variant="success">Em estoque ({p.estoque})</Badge>;
+  };
+
+  const isLoading = loading || productsLoading;
+
   return (
-    <div className="min-h-screen bg-[#060b14] text-slate-100 flex flex-col font-sans">
-      <Navbar sessionUser={sessionUser} onOpenPOS={() => setIsPOSOpen(true)} />
-
-      <div className="flex flex-1 flex-col md:flex-row">
-        <Sidebar user={sessionUser} activePath="/estoque" />
-
-        <main className="flex-1 p-4 md:p-8 space-y-6">
-          
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-[#1e3256] pb-6">
-            <div>
-              <div className="flex items-center gap-2">
-                <Battery className="h-7 w-7 text-[#004b9a]" />
-                <h1 className="text-2xl font-black text-white tracking-tight">Catálogo & Estoque de Baterias Novas</h1>
-              </div>
-              <p className="text-xs md:text-sm text-slate-400 mt-1">
-                {safeProducts.length} modelos de baterias novas cadastradas.
-              </p>
-            </div>
-
-            {isAdmin && (
-              <button
-                onClick={() => {
-                  setProductToEdit(null);
-                  setIsProductModalOpen(true);
-                }}
-                className="w-full sm:w-auto flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#004b9a] to-[#0262c7] px-5 py-3 text-sm font-bold text-white shadow-lg hover:brightness-110 active:scale-95 transition-all"
-              >
-                <Plus className="h-4 w-4" />
-                <span>Cadastrar Nova Bateria</span>
-              </button>
-            )}
+    <>
+      <AppShell
+        title="Estoque de Baterias Novas"
+        icon={<Battery className="h-[18px] w-[18px]" strokeWidth={1.75} />}
+        user={sessionUser}
+        onOpenPOS={() => setIsPOSOpen(true)}
+      >
+        {/* Header: Busca + Botão Primário Lima */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="w-full sm:max-w-sm">
+            <Input
+              placeholder="Buscar marca, modelo, amperagem ou SKU..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              leftIcon={<Search className="h-4 w-4" strokeWidth={1.75} />}
+            />
           </div>
 
-          {/* Filtros e Busca */}
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 bg-[#0a1120] border border-[#1e3256] rounded-2xl p-4 shadow-lg">
-            
-            <div className="sm:col-span-8 relative">
-              <Search className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Pesquisar por modelo (M60AD), marca (Moura), amperagem (60) ou SKU..."
-                value={searchTerm}
-                onChange={e => setSearchTerm(e.target.value)}
-                className="w-full rounded-xl border border-[#1e3256] bg-[#111d33] py-2.5 pl-10 pr-4 text-xs text-white placeholder-slate-500 focus:border-[#004b9a] focus:outline-none"
-              />
-            </div>
+          <Button
+            variant="primary"
+            onClick={() => {
+              setProductToEdit(null);
+              setIsProductModalOpen(true);
+            }}
+          >
+            <Plus className="h-4 w-4" strokeWidth={2} />
+            <span>Nova bateria</span>
+          </Button>
+        </div>
 
-            <div className="sm:col-span-4 relative">
-              <Filter className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
-              <select
-                value={brandFilter}
-                onChange={e => setBrandFilter(e.target.value)}
-                className="w-full rounded-xl border border-[#1e3256] bg-[#111d33] py-2.5 pl-10 pr-4 text-xs text-white font-bold focus:border-[#004b9a] focus:outline-none"
+        {/* Filtros em Pills (Status + Marcas) */}
+        <div className="space-y-2.5">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 -mx-1 px-1">
+            {(
+              [
+                { key: 'TODOS', label: 'Todos' },
+                { key: 'OK', label: 'Em estoque' },
+                { key: 'BAIXO', label: 'Estoque baixo' },
+                { key: 'ZERADO', label: 'Zerado' },
+              ] as const
+            ).map((st) => (
+              <Pill
+                key={st.key}
+                active={statusFilter === st.key}
+                onClick={() => setStatusFilter(st.key)}
               >
-                {marcasDisponiveis.map(marca => (
-                  <option key={marca} value={marca}>{marca}</option>
-                ))}
-              </select>
-            </div>
-
+                {st.label}
+              </Pill>
+            ))}
           </div>
 
-          {/* Produtos (Visão Desktop em Tabela e Visão Mobile em Cards) */}
-          <div className="rounded-2xl border border-[#1e3256] bg-[#0a1120] overflow-hidden shadow-xl">
-            {loading ? (
-              <div className="p-12 text-center text-slate-400">Carregando estoque...</div>
-            ) : filteredProducts.length === 0 ? (
-              <div className="p-12 text-center text-slate-400">Nenhuma bateria encontrada para o filtro selecionado.</div>
-            ) : (
-              <div>
-                
-                {/* VISUALIZAÇÃO DESKTOP (Tabela) */}
-                <div className="hidden md:block overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-[#111d33] uppercase text-slate-300 font-bold border-b border-[#1e3256]">
-                      <tr>
-                        <th className="px-5 py-4">Bateria / Marca</th>
-                        <th className="px-5 py-4">SKU / Modelo</th>
-                        <th className="px-5 py-4">Amperagem</th>
-                        <th className="px-5 py-4">Aplicação</th>
-                        <th className="px-5 py-4">Garantia</th>
-                        {isAdmin && <th className="px-5 py-4">Preço Custo</th>}
-                        <th className="px-5 py-4">Preço Venda</th>
-                        <th className="px-5 py-4">Estoque</th>
-                        {isAdmin && <th className="px-5 py-4 text-right">Ações</th>}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#1e3256]/60">
-                      {filteredProducts.map(prod => (
-                        <tr key={prod.id} className="hover:bg-[#111d33]/50 transition-colors">
-                          <td className="px-5 py-3.5">
-                            <p className="font-bold text-white text-sm">{prod.marca}</p>
-                            <p className="text-[11px] text-slate-400">{prod.descricao}</p>
-                          </td>
-                          <td className="px-5 py-3.5 font-mono font-bold text-slate-300">
-                            {prod.codigoSKU ? `${prod.codigoSKU} - ` : ''}{prod.modelo}
-                          </td>
-                          <td className="px-5 py-3.5 font-bold text-blue-400">
-                            {prod.amperagem} Ah ({prod.voltagem})
-                          </td>
-                          <td className="px-5 py-3.5 uppercase font-semibold text-slate-300">
-                            {prod.aplicacao}
-                          </td>
-                          <td className="px-5 py-3.5 text-slate-300">
-                            {prod.garantiaMeses} meses
-                          </td>
-                          {isAdmin && (
-                            <td className="px-5 py-3.5 text-slate-400">
-                              R$ {(prod.precoCusto || 0).toFixed(2)}
-                            </td>
-                          )}
-                          <td className="px-5 py-3.5 font-black text-emerald-400 text-sm">
-                            R$ {prod.precoVenda.toFixed(2)}
-                          </td>
-                          <td className="px-5 py-3.5">
-                            <span className={`inline-block rounded-lg px-2.5 py-1 font-extrabold text-xs ${
-                              prod.estoque === 0
-                                ? 'bg-rose-950 text-rose-300 border border-rose-800'
-                                : prod.estoque === 1
-                                ? 'bg-amber-950 text-amber-300 border border-amber-800 animate-pulse'
-                                : 'bg-emerald-950 text-emerald-300 border border-emerald-800'
-                            }`}>
-                              {prod.estoque} un
-                            </span>
-                          </td>
-                          {isAdmin && (
-                            <td className="px-5 py-3.5 text-right">
-                              <div className="flex items-center justify-end gap-2">
-                                <button
-                                  onClick={() => {
-                                    setProductToEdit(prod);
-                                    setIsProductModalOpen(true);
-                                  }}
-                                  className="rounded-lg border border-[#1e3256] bg-[#111d33] p-1.5 text-slate-300 hover:text-white"
-                                >
-                                  <Edit className="h-3.5 w-3.5 text-blue-400" />
-                                </button>
-                                <button
-                                  onClick={() => handleDeleteProduct(prod.id, prod.modelo)}
-                                  className="rounded-lg border border-red-900/40 bg-red-950/40 p-1.5 text-red-300 hover:text-white"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5 text-red-400" />
-                                </button>
-                              </div>
-                            </td>
-                          )}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 -mx-1 px-1">
+            {marcasDisponiveis.map((marca) => (
+              <Pill
+                key={marca}
+                active={brandFilter === marca}
+                onClick={() => setBrandFilter(marca)}
+              >
+                {marca === 'TODAS' ? 'Todas as marcas' : marca}
+              </Pill>
+            ))}
+          </div>
+        </div>
 
-                {/* VISUALIZAÇÃO MOBILE (Cards de Bateria Perfeitamente Visíveis no Celular) */}
-                <div className="block md:hidden divide-y divide-[#1e3256]">
-                  {filteredProducts.map(prod => (
-                    <div key={prod.id} className="p-4 space-y-2 text-xs bg-[#0a1120]">
-                      <div className="flex items-start justify-between">
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="font-black text-white text-base">{prod.marca} {prod.modelo}</span>
-                            <span className="rounded bg-[#004b9a] px-2 py-0.5 text-[10px] font-black text-white">
-                              {prod.amperagem}Ah
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-slate-400 mt-0.5">{prod.descricao}</p>
-                          {prod.codigoSKU && (
-                            <p className="text-[10px] text-slate-500 font-mono mt-0.5">SKU: {prod.codigoSKU}</p>
-                          )}
-                        </div>
+        {errorMsg && (
+          <div className="flex items-center gap-2 rounded-[14px] border border-negative/30 bg-negative/10 px-4 py-3 text-xs text-negative">
+            <AlertCircle className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+            <span>{errorMsg}</span>
+          </div>
+        )}
 
-                        <span className={`rounded-lg px-2.5 py-1 font-extrabold text-xs flex-shrink-0 ${
-                          prod.estoque === 0
-                            ? 'bg-rose-950 text-rose-300 border border-rose-800'
-                            : prod.estoque === 1
-                            ? 'bg-amber-950 text-amber-300 border border-amber-800 animate-pulse'
-                            : 'bg-emerald-950 text-emerald-300 border border-emerald-800'
-                        }`}>
-                          {prod.estoque} un
-                        </span>
-                      </div>
-
-                      <div className="flex items-center justify-between pt-2 border-t border-[#1e3256]/60">
-                        <div>
-                          <span className="text-[10px] text-slate-400 block">Preço de Venda</span>
-                          <span className="text-base font-black text-emerald-400">R$ {prod.precoVenda.toFixed(2)}</span>
-                        </div>
-
-                        {isAdmin && (
-                          <div className="flex items-center gap-2">
-                            <button
-                              onClick={() => {
-                                setProductToEdit(prod);
-                                setIsProductModalOpen(true);
-                              }}
-                              className="rounded-lg border border-[#1e3256] bg-[#111d33] px-3 py-1.5 text-xs font-bold text-slate-200"
-                            >
-                              <Edit className="h-3.5 w-3.5 text-blue-400 inline mr-1" />
-                              <span>Editar</span>
-                            </button>
-                            <button
-                              onClick={() => handleDeleteProduct(prod.id, prod.modelo)}
-                              className="rounded-lg border border-red-900/40 bg-red-950/40 p-1.5 text-red-300"
-                            >
-                              <Trash2 className="h-3.5 w-3.5 text-red-400" />
-                            </button>
-                          </div>
+        {/* Loading Skeleton */}
+        {isLoading ? (
+          <div className="space-y-3">
+            <Skeleton className="h-12 w-full" />
+            <Skeleton className="h-14 w-full" />
+            <Skeleton className="h-14 w-full" />
+            <Skeleton className="h-14 w-full" />
+          </div>
+        ) : filteredProducts.length === 0 ? (
+          <Card padding="lg" className="text-center space-y-2">
+            <p className="text-sm font-medium text-ink">Nenhuma bateria encontrada</p>
+            <p className="text-xs text-ink-secondary">
+              Ajuste os filtros ou cadastre uma nova bateria no estoque.
+            </p>
+          </Card>
+        ) : (
+          <>
+            {/* Tabela limpa desktop */}
+            <TableContainer className="hidden md:block">
+              <TableHead>
+                <tr>
+                  <Th>Produto</Th>
+                  <Th>Especificação</Th>
+                  <Th>Aplicação</Th>
+                  <Th>Garantia</Th>
+                  <Th>Status</Th>
+                  <Th className="text-right">Preço venda</Th>
+                  <Th className="text-right">Ações</Th>
+                </tr>
+              </TableHead>
+              <TableBody>
+                {filteredProducts.map((prod) => (
+                  <TableRow key={prod.id}>
+                    <Td>
+                      <div>
+                        <p className="font-medium text-ink">
+                          {prod.marca} {prod.modelo}
+                        </p>
+                        {prod.codigoSKU && (
+                          <p className="text-xs text-ink-secondary">SKU {prod.codigoSKU}</p>
                         )}
                       </div>
+                    </Td>
+                    <Td className="text-ink-secondary">
+                      {prod.amperagem}Ah · {prod.voltagem} · {prod.tecnologia}
+                    </Td>
+                    <Td>
+                      <Badge variant="neutral">{prod.aplicacao}</Badge>
+                    </Td>
+                    <Td className="text-ink-secondary">{prod.garantiaMeses} meses</Td>
+                    <Td>{getStockBadge(prod)}</Td>
+                    <Td className="text-right font-semibold text-ink-metric tabular-nums">
+                      R$ {(prod.precoVenda || 0).toFixed(2)}
+                    </Td>
+                    <Td className="text-right">
+                      <div className="inline-flex items-center justify-end gap-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            setProductToEdit(prod);
+                            setIsProductModalOpen(true);
+                          }}
+                          title="Editar"
+                        >
+                          <Edit className="h-4 w-4" strokeWidth={1.75} />
+                        </Button>
+                        {isAdmin && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => void handleDeleteProduct(prod.id, prod.modelo)}
+                            title="Excluir"
+                            className="hover:text-negative"
+                          >
+                            <Trash2 className="h-4 w-4" strokeWidth={1.75} />
+                          </Button>
+                        )}
+                      </div>
+                    </Td>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </TableContainer>
+
+            {/* Cards mobile / tablet pequeno */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 md:hidden">
+              {filteredProducts.map((prod) => (
+                <Card key={prod.id} padding="sm" className="space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-ink">
+                        {prod.marca} {prod.modelo}
+                      </p>
+                      <p className="text-xs text-ink-secondary">
+                        {prod.amperagem}Ah · {prod.voltagem} · {prod.aplicacao}
+                      </p>
                     </div>
-                  ))}
-                </div>
+                    {getStockBadge(prod)}
+                  </div>
 
-              </div>
-            )}
-          </div>
-
-        </main>
-      </div>
+                  <div className="flex items-center justify-between pt-2 border-t border-line">
+                    <span className="text-base font-semibold text-ink-metric tabular-nums">
+                      R$ {(prod.precoVenda || 0).toFixed(2)}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => {
+                          setProductToEdit(prod);
+                          setIsProductModalOpen(true);
+                        }}
+                      >
+                        <Edit className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        <span>Editar</span>
+                      </Button>
+                      {isAdmin && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => void handleDeleteProduct(prod.id, prod.modelo)}
+                          className="text-negative"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                </Card>
+              ))}
+            </div>
+          </>
+        )}
+      </AppShell>
 
       <ProductModal
         isOpen={isProductModalOpen}
@@ -308,6 +336,6 @@ export default function EstoquePage() {
         onClose={() => setIsPOSOpen(false)}
         usuario={sessionUser}
       />
-    </div>
+    </>
   );
 }

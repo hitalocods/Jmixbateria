@@ -1,75 +1,98 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
-import Navbar from '@/components/Navbar';
-import Sidebar from '@/components/Sidebar';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import Link from 'next/link';
+import {
+  LayoutDashboard,
+  RefreshCw,
+  Download,
+  Printer,
+  X,
+  ArrowRight,
+  AlertTriangle,
+  ShoppingBag,
+  Battery,
+  TrendingUp,
+  Wrench,
+  Users,
+  AlertCircle,
+  Package,
+} from 'lucide-react';
 import POSModal from '@/components/POSModal';
 import { useProducts } from '@/components/ProductsContext';
 import { Sale } from '@/lib/db';
-import { 
-  DollarSign, 
-  Battery, 
-  ShoppingBag, 
-  Wrench,
-  ShieldCheck, 
-  Tag,
-  Download,
-  Printer,
-  Calendar,
-  User,
-  QrCode,
-  CreditCard,
-  Banknote,
-  TrendingUp,
-  FileSpreadsheet,
-  RefreshCw
-} from 'lucide-react';
+import { AppShell } from '@/components/ui/AppShell';
+import { Card, Skeleton } from '@/components/ui/Card';
+import { Kpi } from '@/components/ui/Kpi';
+import { Pill } from '@/components/ui/Pill';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { TableContainer, TableHead, TableBody, TableRow, Th, Td } from '@/components/ui/Table';
 
 const STALE_AFTER_MS = 5 * 60 * 1000; // 5 minutos
 
+type PeriodoFilter = 'HOJE' | '7DIAS' | 'MES' | 'TODOS';
+
 export default function DashboardPage() {
   const [sessionUser, setSessionUser] = useState<any>(null);
-  const { products, refreshing: productsRefreshing, refresh: refreshProducts } = useProducts();
+  const {
+    products,
+    criticalProducts,
+    loading: productsLoading,
+    refreshing: productsRefreshing,
+    refresh: refreshProducts,
+  } = useProducts();
+
   const [sales, setSales] = useState<Sale[]>([]);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isPOSOpen, setIsPOSOpen] = useState(false);
-  const [periodoFilter, setPeriodoFilter] = useState<'HOJE' | '7DIAS' | 'MES' | 'TODOS'>('TODOS');
+  const [periodoFilter, setPeriodoFilter] = useState<PeriodoFilter>('TODOS');
+  const [bannerDismissed, setBannerDismissed] = useState(false);
+
   const lastFetchedRef = useRef<number | null>(null);
 
-  const fetchDashboardData = useCallback(async (force = false, skipProducts = false) => {
-    if (force) setIsRefreshing(true);
-    try {
-      const fetchOpts: RequestInit | undefined = force ? { cache: 'no-store' } : undefined;
-      const requests: Promise<any>[] = [
-        fetch('/api/auth/me', fetchOpts),
-        fetch('/api/vendas', fetchOpts),
-      ];
-      if (force && !skipProducts) {
-        requests.push(refreshProducts(true));
-      }
+  const fetchDashboardData = useCallback(
+    async (force = false, skipProducts = false) => {
+      if (force) setIsRefreshing(true);
+      setErrorMsg('');
+      try {
+        const fetchOpts: RequestInit | undefined = force ? { cache: 'no-store' } : undefined;
+        const requests: Promise<any>[] = [
+          fetch('/api/auth/me', fetchOpts),
+          fetch('/api/vendas', fetchOpts),
+        ];
+        if (force && !skipProducts) {
+          requests.push(refreshProducts(true));
+        }
 
-      const [resMe, resSales] = await Promise.all(requests);
+        const [resMe, resSales] = await Promise.all(requests);
 
-      if (resMe.ok) {
-        const dataMe = await resMe.json();
-        setSessionUser(dataMe.user || dataMe);
-      }
-      
-      if (resSales.ok) {
-        const dataSales = await resSales.json();
-        if (Array.isArray(dataSales)) setSales(dataSales);
-        else if (Array.isArray(dataSales.sales)) setSales(dataSales.sales);
-      }
+        if (resMe.ok) {
+          const dataMe = await resMe.json();
+          setSessionUser(dataMe.user || dataMe);
+        }
 
-      lastFetchedRef.current = Date.now();
-    } catch (err) {
-      console.error('Erro ao carregar dados do dashboard:', err);
-    } finally {
-      setLoading(false);
-      setIsRefreshing(false);
-    }
-  }, [refreshProducts]);
+        if (resSales.ok) {
+          const dataSales = await resSales.json();
+          if (Array.isArray(dataSales)) setSales(dataSales);
+          else if (Array.isArray(dataSales.sales)) setSales(dataSales.sales);
+        } else if (resSales.status !== 401) {
+          setErrorMsg('Não foi possível carregar o histórico de vendas.');
+        }
+
+        lastFetchedRef.current = Date.now();
+      } catch (err) {
+        console.error('Erro ao carregar dados do dashboard:', err);
+        setErrorMsg('Falha de conexão ao carregar dados do painel.');
+      } finally {
+        setLoading(false);
+        setIsRefreshing(false);
+      }
+    },
+    [refreshProducts]
+  );
 
   useEffect(() => {
     void fetchDashboardData(false);
@@ -89,115 +112,159 @@ export default function DashboardPage() {
   }, [fetchDashboardData]);
 
   const isAdmin = sessionUser?.role === 'ADMIN';
-
-  // Garantir que prods e sales sejam arrays defensivos
-  const safeProducts = Array.isArray(products) ? products : [];
-  const safeSales = Array.isArray(sales) ? sales : [];
+  const safeProducts = useMemo(() => (Array.isArray(products) ? products : []), [products]);
+  const safeSales = useMemo(() => (Array.isArray(sales) ? sales : []), [sales]);
 
   // Filtragem de Vendas por Período
-  const now = new Date();
-  const salesFiltradas = safeSales.filter(s => {
-    const saleDate = new Date(s.dataVenda);
-    if (periodoFilter === 'HOJE') {
-      return saleDate.toDateString() === now.toDateString();
-    }
-    if (periodoFilter === '7DIAS') {
-      const sevenDaysAgo = new Date();
-      sevenDaysAgo.setDate(now.getDate() - 7);
-      return saleDate >= sevenDaysAgo;
-    }
-    if (periodoFilter === 'MES') {
-      return saleDate.getMonth() === now.getMonth() && saleDate.getFullYear() === now.getFullYear();
-    }
-    return true;
-  });
+  const salesFiltradas = useMemo(() => {
+    const now = new Date();
+    return safeSales.filter((s) => {
+      const saleDate = new Date(s.dataVenda);
+      if (periodoFilter === 'HOJE') {
+        return saleDate.toDateString() === now.toDateString();
+      }
+      if (periodoFilter === '7DIAS') {
+        const sevenDaysAgo = new Date();
+        sevenDaysAgo.setDate(now.getDate() - 7);
+        return saleDate >= sevenDaysAgo;
+      }
+      if (periodoFilter === 'MES') {
+        return (
+          saleDate.getMonth() === now.getMonth() &&
+          saleDate.getFullYear() === now.getFullYear()
+        );
+      }
+      return true;
+    });
+  }, [safeSales, periodoFilter]);
 
   // Métricas de Estoque
-  const totalBateriasNovas = safeProducts.filter(p => p.tipo === 'NOVA').reduce((acc, p) => acc + (p.estoque || 0), 0);
-  const totalBateriasSemiNovas = safeProducts.filter(p => p.tipo === 'SEMI_NOVA').reduce((acc, p) => acc + (p.estoque || 0), 0);
+  const totalBateriasEstoque = useMemo(
+    () => safeProducts.reduce((acc, p) => acc + (p.estoque || 0), 0),
+    [safeProducts]
+  );
 
-  // Estoque por Marca
-  const marcasPrincipais = ['MOURA', 'HELIAR', 'BOSCH', 'KONDOR', 'ELETRAN', 'ZETTA', 'PIONEIRO', 'ONBAT'];
-  const contagemPorMarca = marcasPrincipais.map(marca => {
-    const total = safeProducts
-      .filter(p => p.marca && p.marca.toUpperCase().includes(marca))
-      .reduce((acc, p) => acc + (p.estoque || 0), 0);
-    return { marca, total };
-  });
+  const lowStockProducts = useMemo(
+    () => safeProducts.filter((p) => (p.estoque || 0) <= (p.estoqueMinimo || 2)),
+    [safeProducts]
+  );
 
   // Métricas Financeiras
-  const totalFaturamento = salesFiltradas.reduce((acc, s) => acc + (s.total || 0), 0);
-  const totalInstalacao = salesFiltradas.reduce((acc, s) => acc + (s.valorInstalacao || 0), 0);
-  const totalComissoes = salesFiltradas.reduce((acc, s) => acc + (s.valorComissao || 0), 0);
-  
-  // Agrupamento de Comissões por Funcionário para o Painel do Dono
-  const comissoesPorFuncionarioMap = new Map<string, {
-    nome: string;
-    totalVendas: number;
-    totalComissao: number;
-    motosCount: number;
-    carrosCount: number;
-    caminhoesCount: number;
-    outrosCount: number;
-  }>();
+  const totalFaturamento = useMemo(
+    () => salesFiltradas.reduce((acc, s) => acc + (s.total || 0), 0),
+    [salesFiltradas]
+  );
+  const totalComissoes = useMemo(
+    () => salesFiltradas.reduce((acc, s) => acc + (s.valorComissao || 0), 0),
+    [salesFiltradas]
+  );
+  const ticketMedio = salesFiltradas.length > 0 ? totalFaturamento / salesFiltradas.length : 0;
 
-  salesFiltradas.forEach(s => {
-    const nome = s.usuarioNome || 'Balcão';
-    if (!comissoesPorFuncionarioMap.has(nome)) {
-      comissoesPorFuncionarioMap.set(nome, {
-        nome,
-        totalVendas: 0,
-        totalComissao: 0,
-        motosCount: 0,
-        carrosCount: 0,
-        caminhoesCount: 0,
-        outrosCount: 0
-      });
-    }
-    const info = comissoesPorFuncionarioMap.get(nome)!;
-    info.totalVendas += 1;
-    const val = s.valorComissao || 0;
-    if (val > 0) {
-      info.totalComissao += val;
-      const tipo = (s.tipoComissao || '').toLowerCase();
-      if (tipo.includes('moto')) info.motosCount += 1;
-      else if (tipo.includes('carro')) info.carrosCount += 1;
-      else if (tipo.includes('caminhão') || tipo.includes('caminhao')) info.caminhoesCount += 1;
-      else info.outrosCount += 1;
-    }
-  });
+  // Lucro líquido estimado (Admin)
+  const lucroTotal = useMemo(() => {
+    let total = 0;
+    salesFiltradas.forEach((sale) => {
+      let custoVenda = 0;
+      if (Array.isArray(sale.itens)) {
+        sale.itens.forEach((item) => {
+          const prod = safeProducts.find((p) => p.id === item.produtoId);
+          if (prod) custoVenda += (prod.precoCusto || 0) * item.quantidade;
+        });
+      }
+      total += (sale.total || 0) - custoVenda;
+    });
+    return total;
+  }, [salesFiltradas, safeProducts]);
 
-  const resumoComissoes = Array.from(comissoesPorFuncionarioMap.values());
+  // Agrupamento de vendas por dia para o gráfico
+  const vendasPorDia = useMemo(() => {
+    const map = new Map<string, { label: string; total: number; count: number }>();
+    const sorted = [...salesFiltradas].sort(
+      (a, b) => new Date(a.dataVenda).getTime() - new Date(b.dataVenda).getTime()
+    );
+    sorted.forEach((s) => {
+      const d = new Date(s.dataVenda);
+      const key = d.toISOString().slice(0, 10);
+      const label = d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+      const prev = map.get(key) || { label, total: 0, count: 0 };
+      prev.total += s.total || 0;
+      prev.count += 1;
+      map.set(key, prev);
+    });
+    return Array.from(map.values()).slice(-14);
+  }, [salesFiltradas]);
 
-  // Lucro líquido estimado (Apenas ADMIN)
-  let lucroTotal = 0;
-  salesFiltradas.forEach(sale => {
-    let custoVenda = 0;
-    if (Array.isArray(sale.itens)) {
-      sale.itens.forEach(item => {
-        const prod = safeProducts.find(p => p.id === item.produtoId);
-        if (prod) {
-          custoVenda += (prod.precoCusto || 0) * item.quantidade;
-        }
-      });
-    }
-    lucroTotal += ((sale.total || 0) - custoVenda);
-  });
+  const maxDiaTotal = useMemo(
+    () => Math.max(...vendasPorDia.map((d) => d.total), 1),
+    [vendasPorDia]
+  );
 
-  // Função para baixar o relatório em Excel / CSV
+  // Comissões por Funcionário (Admin)
+  const resumoComissoes = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        nome: string;
+        totalVendas: number;
+        totalComissao: number;
+        motosCount: number;
+        carrosCount: number;
+        caminhoesCount: number;
+      }
+    >();
+
+    salesFiltradas.forEach((s) => {
+      const nome = s.usuarioNome || 'Balcão';
+      if (!map.has(nome)) {
+        map.set(nome, {
+          nome,
+          totalVendas: 0,
+          totalComissao: 0,
+          motosCount: 0,
+          carrosCount: 0,
+          caminhoesCount: 0,
+        });
+      }
+      const info = map.get(nome)!;
+      info.totalVendas += 1;
+      const val = s.valorComissao || 0;
+      if (val > 0) {
+        info.totalComissao += val;
+        const tipo = (s.tipoComissao || '').toLowerCase();
+        if (tipo.includes('moto')) info.motosCount += 1;
+        else if (tipo.includes('carro')) info.carrosCount += 1;
+        else if (tipo.includes('caminhão') || tipo.includes('caminhao')) info.caminhoesCount += 1;
+      }
+    });
+
+    return Array.from(map.values());
+  }, [salesFiltradas]);
+
   const handleExportCSV = () => {
     if (salesFiltradas.length === 0) {
       alert('Nenhuma venda para exportar no período selecionado.');
       return;
     }
 
-    const headers = ['Codigo Venda', 'Data Hora', 'Vendedor', 'Cliente', 'Forma Pagamento', 'Subtotal', 'Comissao Funcionario', 'Tipo Comissao', 'Desconto', 'Total Pago', 'Lucro Estimado'];
-    
-    const rows = salesFiltradas.map(s => {
+    const headers = [
+      'Codigo Venda',
+      'Data Hora',
+      'Vendedor',
+      'Cliente',
+      'Forma Pagamento',
+      'Subtotal',
+      'Comissao Funcionario',
+      'Tipo Comissao',
+      'Desconto',
+      'Total Pago',
+      'Lucro Estimado',
+    ];
+
+    const rows = salesFiltradas.map((s) => {
       let custoVenda = 0;
       if (Array.isArray(s.itens)) {
-        s.itens.forEach(item => {
-          const prod = safeProducts.find(p => p.id === item.produtoId);
+        s.itens.forEach((item) => {
+          const prod = safeProducts.find((p) => p.id === item.produtoId);
           if (prod) custoVenda += (prod.precoCusto || 0) * item.quantidade;
         });
       }
@@ -214,385 +281,482 @@ export default function DashboardPage() {
         `"${s.tipoComissao || 'Nenhuma'}"`,
         (s.desconto || 0).toFixed(2),
         (s.total || 0).toFixed(2),
-        lucro.toFixed(2)
+        lucro.toFixed(2),
       ].join(';');
     });
 
-    const csvContent = 'data:text/csv;charset=utf-8,\uFEFF' + [headers.join(';'), ...rows].join('\n');
+    const csvContent =
+      'data:text/csv;charset=utf-8,\uFEFF' + [headers.join(';'), ...rows].join('\n');
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `relatorio_vendas_jmix_${periodoFilter.toLowerCase()}_${new Date().toISOString().slice(0, 10)}.csv`);
+    link.setAttribute(
+      'download',
+      `relatorio_vendas_jmix_${periodoFilter.toLowerCase()}_${new Date().toISOString().slice(0, 10)}.csv`
+    );
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
   };
 
-  const handlePrint = () => {
-    window.print();
-  };
+  const isLoading = loading || productsLoading;
+  const margemPct = totalFaturamento > 0 ? Math.round((lucroTotal / totalFaturamento) * 100) : 0;
 
   return (
-    <div className="min-h-screen bg-[#060b14] text-slate-100 flex flex-col font-sans">
-      <Navbar sessionUser={sessionUser} onOpenPOS={() => setIsPOSOpen(true)} />
+    <>
+      <AppShell
+        title="Dashboard"
+        icon={<LayoutDashboard className="h-[18px] w-[18px]" strokeWidth={1.75} />}
+        user={sessionUser}
+        onOpenPOS={() => setIsPOSOpen(true)}
+        extraActions={
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => void fetchDashboardData(true)}
+            disabled={isRefreshing || productsRefreshing}
+            title="Atualizar dados"
+            className="h-9 px-2.5 text-xs"
+          >
+            <RefreshCw
+              className={`h-4 w-4 ${isRefreshing || productsRefreshing ? 'animate-spin' : ''}`}
+              strokeWidth={1.75}
+            />
+            <span className="hidden sm:inline">Atualizar</span>
+          </Button>
+        }
+      >
+        {/* Banner escuro dispensável para aviso de estoque baixo */}
+        {!bannerDismissed && (criticalProducts.length > 0 || lowStockProducts.length > 0) && (
+          <div className="hero-banner-bg relative overflow-hidden rounded-[20px] px-4 py-4 pr-11 sm:px-7 sm:py-6 sm:pr-7 text-white">
+            <button
+              type="button"
+              onClick={() => setBannerDismissed(true)}
+              aria-label="Dispensar aviso"
+              className="absolute right-3 top-3 sm:right-4 sm:top-4 z-20 flex h-8 w-8 items-center justify-center rounded-full text-white/75 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
+            >
+              <X className="h-4 w-4" strokeWidth={1.75} />
+            </button>
 
-      <div className="flex flex-1 flex-col md:flex-row">
-        <Sidebar user={sessionUser} activePath="/" />
-
-        <main className="flex-1 p-4 md:p-8 space-y-6">
-          
-          {/* Banner de Boas Vindas e Ações Rápida */}
-          <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 rounded-2xl border border-[#1e3256] bg-gradient-to-r from-[#0a1120] via-[#111d33] to-[#0a1120] p-6 shadow-xl">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="rounded-lg bg-[#004b9a]/30 px-2.5 py-1 text-xs font-black text-[#4491e0] border border-[#004b9a]/50 uppercase">
-                  {isAdmin ? 'PAINEL EXECUÇÃO DO DONO (ADMIN)' : 'PAINEL DO FUNCIONÁRIO / BALCÃO'}
-                </span>
-                <span className="h-2 w-2 rounded-full bg-emerald-400 animate-ping" />
+            <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4 sm:pr-8">
+              <div className="space-y-1">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#9BE564]">
+                  ALERTA DE ESTOQUE
+                </p>
+                <h2 className="text-base sm:text-xl font-semibold tracking-tight text-white leading-snug">
+                  {criticalProducts.length > 0
+                    ? `${criticalProducts.length} bateria(s) com apenas 1 unidade restante`
+                    : `${lowStockProducts.length} item(ns) abaixo do estoque mínimo`}
+                </h2>
+                <p className="text-xs sm:text-sm text-white/75">
+                  Revise a reposição antes que modelos de alto giro zerem no balcão.
+                </p>
               </div>
-              <h1 className="text-2xl md:text-3xl font-black text-white tracking-tight mt-2">
-                JMix Baterias 24h
-              </h1>
-              <p className="text-xs md:text-sm text-slate-400 mt-1">
-                Acompanhamento em tempo real de vendas, relatórios financeiros e estoque da loja.
-              </p>
-            </div>
 
-            <div className="flex items-center gap-2 w-full md:w-auto">
-              <button
-                onClick={() => void fetchDashboardData(true)}
-                disabled={isRefreshing || productsRefreshing}
-                title="Atualizar dados agora"
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-[#1e3256] bg-[#111d33] px-3.5 py-3.5 text-xs font-bold text-slate-300 hover:text-white hover:border-[#2e4a7d] disabled:opacity-60 transition-all"
-              >
-                <RefreshCw className={`h-4 w-4 ${isRefreshing || productsRefreshing ? 'animate-spin text-[#4491e0]' : ''}`} />
-                <span className="hidden sm:inline">Atualizar</span>
-              </button>
-              <button
-                onClick={() => setIsPOSOpen(true)}
-                className="flex-1 md:flex-none flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#004b9a] via-[#0262c7] to-[#004b9a] px-5 py-3.5 text-sm font-extrabold text-white shadow-xl shadow-[#004b9a]/40 hover:brightness-110 active:scale-95 transition-all"
-              >
-                <ShoppingBag className="h-5 w-5 text-amber-300" />
-                <span>+ NOVA VENDA</span>
-              </button>
+              <div className="flex items-center shrink-0">
+                <Link
+                  href="/estoque"
+                  className="inline-flex items-center gap-2 rounded-full bg-[#9BE564] px-4 py-2 text-xs font-semibold text-[#0B2B22] hover:bg-[#8BD952] transition-colors"
+                >
+                  <span>Ver estoque</span>
+                  <ArrowRight className="h-3.5 w-3.5" strokeWidth={2} />
+                </Link>
+              </div>
             </div>
           </div>
+        )}
 
-          {/* BARRA DE FILTRO POR PERÍODO E BOTÕES DE DOWNLOAD DE RELATÓRIO */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-[#0a1120] p-4 rounded-2xl border border-[#1e3256] shadow-lg">
-            
-            <div className="flex items-center gap-1.5 overflow-x-auto">
-              <Calendar className="h-4 w-4 text-slate-400 mr-1" />
-              <span className="text-xs font-bold text-slate-300 mr-2">Filtrar:</span>
-              {[
+        {/* Erro */}
+        {errorMsg && (
+          <div className="flex items-center justify-between gap-3 rounded-[14px] border border-negative/30 bg-negative/10 px-4 py-3 text-xs text-negative">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+              <span>{errorMsg}</span>
+            </div>
+            <Button variant="ghost" size="sm" onClick={() => void fetchDashboardData(true)}>
+              Tentar novamente
+            </Button>
+          </div>
+        )}
+
+        {/* Filtros de período (pills em linha rolável no mobile) + ações */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 -mx-1 px-1">
+            {(
+              [
                 { key: 'HOJE', label: 'Hoje' },
                 { key: '7DIAS', label: 'Últimos 7 dias' },
                 { key: 'MES', label: 'Este Mês' },
-                { key: 'TODOS', label: 'Tudo (Geral)' }
-              ].map(item => (
-                <button
-                  key={item.key}
-                  onClick={() => setPeriodoFilter(item.key as any)}
-                  className={`rounded-xl px-3.5 py-2 text-xs font-extrabold transition-all ${
-                    periodoFilter === item.key
-                      ? 'bg-[#004b9a] text-white shadow-md'
-                      : 'bg-[#111d33] text-slate-400 hover:text-white border border-[#1e3256]'
-                  }`}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                onClick={handleExportCSV}
-                className="flex-1 sm:flex-none flex items-center justify-center gap-2 rounded-xl border border-emerald-600/40 bg-emerald-950/40 px-4 py-2 text-xs font-bold text-emerald-400 hover:bg-emerald-900/60 transition-all"
-                title="Exportar Vendas para Planilha Excel CSV"
+                { key: 'TODOS', label: 'Todo o Período' },
+              ] as const
+            ).map((item) => (
+              <Pill
+                key={item.key}
+                active={periodoFilter === item.key}
+                onClick={() => setPeriodoFilter(item.key)}
               >
-                <FileSpreadsheet className="h-4 w-4" />
-                <span>BAIXAR EXCEL</span>
-              </button>
-
-              <button
-                onClick={handlePrint}
-                className="flex-1 sm:flex-none flex items-center justify-center gap-2 rounded-xl border border-[#1e3256] bg-[#111d33] px-4 py-2 text-xs font-bold text-slate-300 hover:text-white transition-all"
-                title="Imprimir Relatório ou Salvar em PDF"
-              >
-                <Printer className="h-4 w-4" />
-                <span>IMPRIMIR / PDF</span>
-              </button>
-            </div>
-
+                {item.label}
+              </Pill>
+            ))}
           </div>
 
-          {/* CARDS DE RESUMO DIRETO DE ESTOQUE E FINANÇAS */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            
-            {/* Card 1: Baterias Novas */}
-            <div className="rounded-2xl border border-[#1e3256] bg-[#0a1120] p-5 shadow-lg">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Baterias Novas</span>
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-500/20 text-blue-400">
-                  <Battery className="h-5 w-5" />
-                </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => void fetchDashboardData(true)}
+              disabled={isRefreshing || productsRefreshing}
+              className="sm:hidden"
+              title="Atualizar dados"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${isRefreshing || productsRefreshing ? 'animate-spin' : ''}`}
+                strokeWidth={1.75}
+              />
+              <span>Atualizar</span>
+            </Button>
+            <Button variant="secondary" size="sm" onClick={handleExportCSV}>
+              <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
+              <span>CSV</span>
+              <span className="hidden sm:inline">Relatório</span>
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => window.print()}>
+              <Printer className="h-3.5 w-3.5" strokeWidth={1.75} />
+              <span className="hidden sm:inline">Imprimir</span>
+            </Button>
+          </div>
+        </div>
+
+        {/* Loading Skeleton */}
+        {isLoading ? (
+          <div className="space-y-5">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-2">
+              <Skeleton className="h-24 w-full" />
+              <Skeleton className="h-24 w-full" />
+            </div>
+            <Skeleton className="h-24 w-full rounded-[20px]" />
+            <Skeleton className="h-64 w-full rounded-[20px]" />
+          </div>
+        ) : (
+          <>
+            {/* 2 KPIs Hero (divisória horizontal no mobile, vertical no tablet/desktop) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6 py-1 sm:py-2">
+              <div className="sm:pr-6">
+                <Kpi
+                  label="Faturamento"
+                  value={totalFaturamento}
+                  currency
+                  delta={salesFiltradas.length > 0 ? 100 : 0}
+                  rightAdornment={
+                    <div className="flex h-12 w-12 items-center justify-center rounded-[16px] bg-limebrand-soft text-limebrand-fg dark:text-limebrand">
+                      <TrendingUp className="h-5 w-5" strokeWidth={1.75} />
+                    </div>
+                  }
+                />
               </div>
-              <p className="text-2xl md:text-3xl font-black text-white mt-3">{totalBateriasNovas} <span className="text-xs font-normal text-slate-400">unidades</span></p>
-              <p className="text-[11px] text-slate-400 mt-1">Prontas no estoque</p>
+
+              <div className="border-t border-line pt-4 sm:border-t-0 sm:pt-0 sm:border-l sm:pl-6 md:pl-8">
+                {isAdmin ? (
+                  <Kpi
+                    label="Lucro estimado"
+                    value={lucroTotal}
+                    currency
+                    delta={margemPct}
+                    rightAdornment={
+                      <div className="flex h-12 w-12 items-center justify-center rounded-[16px] bg-limebrand-soft text-limebrand-fg dark:text-limebrand">
+                        <ShoppingBag className="h-5 w-5" strokeWidth={1.75} />
+                      </div>
+                    }
+                  />
+                ) : (
+                  <Kpi
+                    label="Ticket médio"
+                    value={ticketMedio}
+                    currency
+                    rightAdornment={
+                      <div className="flex h-12 w-12 items-center justify-center rounded-[16px] bg-limebrand-soft text-limebrand-fg dark:text-limebrand">
+                        <ShoppingBag className="h-5 w-5" strokeWidth={1.75} />
+                      </div>
+                    }
+                  />
+                )}
+              </div>
             </div>
 
-            {/* Card 2: Semi-Novas */}
-            <div className="rounded-2xl border border-[#1e3256] bg-[#0a1120] p-5 shadow-lg">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Semi-Novas</span>
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/20 text-amber-400">
-                  <Tag className="h-5 w-5" />
-                </div>
+            {/* Faixa de métricas secundárias em 1 único Card */}
+            <Card padding="md">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 sm:gap-6">
+                <Kpi
+                  size="md"
+                  label="Vendas"
+                  value={salesFiltradas.length}
+                  icon={<ShoppingBag className="h-3.5 w-3.5" strokeWidth={1.75} />}
+                />
+                <Kpi
+                  size="md"
+                  label="Itens em estoque"
+                  value={totalBateriasEstoque}
+                  icon={<Battery className="h-3.5 w-3.5" strokeWidth={1.75} />}
+                />
+                <Kpi
+                  size="md"
+                  label="Estoque baixo"
+                  value={lowStockProducts.length}
+                  deltaLabel={lowStockProducts.length > 0 ? 'atenção' : 'ok'}
+                  icon={<AlertTriangle className="h-3.5 w-3.5" strokeWidth={1.75} />}
+                />
+                <Kpi
+                  size="md"
+                  label="Ticket médio"
+                  value={ticketMedio}
+                  currency
+                  icon={<TrendingUp className="h-3.5 w-3.5" strokeWidth={1.75} />}
+                />
+                <Kpi
+                  size="md"
+                  label="Comissões"
+                  value={totalComissoes}
+                  currency
+                  icon={<Wrench className="h-3.5 w-3.5" strokeWidth={1.75} />}
+                  className="col-span-2 sm:col-span-1"
+                />
               </div>
-              <p className="text-2xl md:text-3xl font-black text-white mt-3">{totalBateriasSemiNovas} <span className="text-xs font-normal text-slate-400">unidades</span></p>
-              <p className="text-[11px] text-slate-400 mt-1">Com garantia de balcão</p>
-            </div>
+            </Card>
 
-            {/* Card 3: Faturamento Bruto */}
-            <div className="rounded-2xl border border-[#1e3256] bg-[#0a1120] p-5 shadow-lg">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Faturamento ({periodoFilter})</span>
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-400">
-                  <DollarSign className="h-5 w-5" />
+            {/* Gráfico de vendas por dia */}
+            <Card padding="lg">
+              <div className="flex items-center justify-between mb-6">
+                <div className="flex items-center gap-2 text-sm font-medium text-ink">
+                  <TrendingUp className="h-4 w-4 text-ink-secondary" strokeWidth={1.75} />
+                  <span>Vendas por dia</span>
                 </div>
+                {vendasPorDia.length > 0 && (
+                  <span className="text-xs text-ink-secondary">
+                    Últimos {vendasPorDia.length} dia(s) com movimento
+                  </span>
+                )}
               </div>
-              {isAdmin ? (
-                <>
-                  <p className="text-2xl md:text-3xl font-black text-emerald-400 mt-3">R$ {totalFaturamento.toFixed(2)}</p>
-                  <p className="text-[11px] text-slate-400 mt-1">{salesFiltradas.length} vendas registradas</p>
-                </>
+
+              {vendasPorDia.length === 0 ? (
+                <div className="flex h-48 items-center justify-center text-sm text-ink-secondary">
+                  Sem dados
+                </div>
               ) : (
-                <>
-                  <p className="text-2xl font-black text-slate-300 mt-3">{salesFiltradas.length} <span className="text-xs font-normal text-slate-400">vendas</span></p>
-                  <p className="text-[11px] text-[#004b9a] font-bold mt-1">Registradas no balcão</p>
-                </>
+                <div className="flex h-52 items-end gap-2 sm:gap-3 pt-4 overflow-x-auto">
+                  {vendasPorDia.map((day) => {
+                    const heightPct = Math.max(8, Math.round((day.total / maxDiaTotal) * 100));
+                    return (
+                      <div
+                        key={day.label}
+                        className="group flex flex-1 min-w-[44px] flex-col items-center gap-2"
+                      >
+                        <span className="text-[11px] font-medium text-ink-secondary opacity-0 group-hover:opacity-100 transition-opacity tabular-nums">
+                          R$ {day.total.toFixed(0)}
+                        </span>
+                        <div className="flex h-36 w-full max-w-[42px] items-end rounded-t-[10px] bg-subtle">
+                          <div
+                            style={{ height: `${heightPct}%` }}
+                            title={`${day.label}: R$ ${day.total.toFixed(2)} (${day.count} venda(s))`}
+                            className="w-full rounded-[10px] bg-limebrand transition-all group-hover:bg-limebrand-hover"
+                          />
+                        </div>
+                        <span className="text-[11px] text-ink-secondary tabular-nums">
+                          {day.label}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </Card>
+
+            {/* Grid inferior: Produtos críticos + Comissões (Admin) */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {/* Lista de produtos críticos / estoque baixo */}
+              <Card padding="md" className="flex flex-col">
+                <div className="flex items-center justify-between mb-4">
+                  <div className="flex items-center gap-2">
+                    <Package className="h-4 w-4 text-ink-secondary" strokeWidth={1.75} />
+                    <h3 className="text-sm font-semibold text-ink">Produtos críticos</h3>
+                  </div>
+                  <Link
+                    href="/estoque"
+                    className="text-xs font-medium text-ink-secondary hover:text-ink transition-colors"
+                  >
+                    Gerenciar →
+                  </Link>
+                </div>
+
+                {lowStockProducts.length === 0 ? (
+                  <div className="flex flex-1 items-center justify-center py-10 text-xs text-ink-secondary">
+                    Todos os itens estão acima do estoque mínimo.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-line">
+                    {lowStockProducts.slice(0, 6).map((p) => (
+                      <div
+                        key={p.id}
+                        className="flex items-center justify-between gap-3 py-3 text-sm"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-ink">
+                            {p.marca} {p.modelo}
+                          </p>
+                          <p className="text-xs text-ink-secondary">
+                            {p.amperagem}Ah · {p.aplicacao} · Mín. {p.estoqueMinimo} un.
+                          </p>
+                        </div>
+                        <Badge variant={p.estoque <= 0 ? 'danger' : p.estoque === 1 ? 'danger' : 'warning'}>
+                          {p.estoque <= 0 ? 'Zerado' : `${p.estoque} un.`}
+                        </Badge>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </Card>
+
+              {/* Comissões por Funcionário (Admin) ou Últimas Vendas */}
+              {isAdmin ? (
+                <Card padding="md" className="flex flex-col">
+                  <div className="flex items-center justify-between mb-4">
+                    <div className="flex items-center gap-2">
+                      <Users className="h-4 w-4 text-ink-secondary" strokeWidth={1.75} />
+                      <h3 className="text-sm font-semibold text-ink">Comissões por funcionário</h3>
+                    </div>
+                    <Badge variant="lime">R$ {totalComissoes.toFixed(2)}</Badge>
+                  </div>
+
+                  {resumoComissoes.length === 0 ? (
+                    <div className="flex flex-1 items-center justify-center py-10 text-xs text-ink-secondary">
+                      Nenhuma venda registrada no período.
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-line">
+                      {resumoComissoes.map((func) => (
+                        <div
+                          key={func.nome}
+                          className="flex items-center justify-between gap-3 py-3 text-sm"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate font-medium text-ink">{func.nome}</p>
+                            <p className="text-xs text-ink-secondary">
+                              {func.totalVendas} venda(s)
+                              {func.motosCount > 0 ? ` · ${func.motosCount} moto` : ''}
+                              {func.carrosCount > 0 ? ` · ${func.carrosCount} carro` : ''}
+                              {func.caminhoesCount > 0 ? ` · ${func.caminhoesCount} caminhão` : ''}
+                            </p>
+                          </div>
+                          <span className="font-semibold text-ink-metric tabular-nums">
+                            R$ {func.totalComissao.toFixed(2)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </Card>
+              ) : (
+                <Card padding="md" className="flex flex-col">
+                  <div className="flex items-center justify-between mb-4">
+                    <div className="flex items-center gap-2">
+                      <ShoppingBag className="h-4 w-4 text-ink-secondary" strokeWidth={1.75} />
+                      <h3 className="text-sm font-semibold text-ink">Últimas vendas</h3>
+                    </div>
+                    <Link
+                      href="/vendas"
+                      className="text-xs font-medium text-ink-secondary hover:text-ink transition-colors"
+                    >
+                      Ver todas →
+                    </Link>
+                  </div>
+
+                  {salesFiltradas.length === 0 ? (
+                    <div className="flex flex-1 items-center justify-center py-10 text-xs text-ink-secondary">
+                      Nenhuma venda no período.
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-line">
+                      {salesFiltradas.slice(0, 6).map((v) => (
+                        <div
+                          key={v.id}
+                          className="flex items-center justify-between gap-3 py-3 text-sm"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate font-medium text-ink">
+                              {v.clienteNome || 'Cliente de Balcão'}
+                            </p>
+                            <p className="text-xs text-ink-secondary">
+                              {v.codigoVenda} · {v.formaPagamento}
+                            </p>
+                          </div>
+                          <span className="font-semibold text-ink-metric tabular-nums">
+                            R$ {(v.total || 0).toFixed(2)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </Card>
               )}
             </div>
 
-            {/* Card 4: Comissões a Pagar aos Funcionários */}
-            <div className="rounded-2xl border border-[#1e3256] bg-[#0a1120] p-5 shadow-lg">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Comissões a Pagar</span>
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-purple-500/20 text-purple-400 font-bold">
-                  💰
-                </div>
-              </div>
-              <p className="text-2xl md:text-3xl font-black text-purple-400 mt-3">R$ {totalComissoes.toFixed(2)}</p>
-              <p className="text-[11px] text-slate-400 mt-1">
-                {salesFiltradas.filter(s => (s.valorComissao || 0) > 0).length} comissões no período
-              </p>
-            </div>
-
-          </div>
-
-          {/* DADOS EXCLUSIVOS FINANCEIROS DO DONO (ADMIN) */}
-          {isAdmin && (
-            <div className="rounded-2xl border border-emerald-900/60 bg-emerald-950/20 p-6 shadow-xl space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-emerald-400">
-                  <ShieldCheck className="h-6 w-6" />
-                  <h2 className="text-lg font-black text-white">Relatório de Lucratividade & Margens (Exclusivo Dono)</h2>
-                </div>
-                <span className="text-xs text-slate-400 font-bold uppercase">Período: {periodoFilter}</span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="rounded-xl border border-emerald-800/60 bg-[#0a1120] p-4">
-                  <p className="text-xs font-bold text-slate-400">Lucro Líquido Estimado</p>
-                  <p className="text-2xl font-black text-emerald-400 mt-1">R$ {lucroTotal.toFixed(2)}</p>
-                  <p className="text-[10px] text-slate-400 mt-1">Descontando preço de custo dos fornecedores</p>
+            {/* Tabela de últimas vendas (Admin) */}
+            {isAdmin && (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-semibold text-ink">Últimas vendas</h3>
+                  <Link
+                    href="/vendas"
+                    className="text-xs font-medium text-ink-secondary hover:text-ink transition-colors"
+                  >
+                    Ver histórico completo →
+                  </Link>
                 </div>
 
-                <div className="rounded-xl border border-emerald-800/60 bg-[#0a1120] p-4">
-                  <p className="text-xs font-bold text-slate-400">Margem Média Bruta da Loja</p>
-                  <p className="text-2xl font-black text-teal-300 mt-1">
-                    {totalFaturamento > 0 ? ((lucroTotal / totalFaturamento) * 100).toFixed(1) : '0'}%
-                  </p>
-                  <p className="text-[10px] text-slate-400 mt-1">Retorno comercial de margem</p>
-                </div>
-
-                <div className="rounded-xl border border-emerald-800/60 bg-[#0a1120] p-4">
-                  <p className="text-xs font-bold text-slate-400">Serviços de Mão de Obra</p>
-                  <p className="text-2xl font-black text-purple-400 mt-1">R$ {totalInstalacao.toFixed(2)}</p>
-                  <p className="text-[10px] text-slate-400 mt-1">Entrada direta de serviços de rua/balcão</p>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* PAINEL DE COMISSÕES DOS FUNCIONÁRIOS (ACERTO DO DONO) */}
-          <div className="rounded-2xl border border-purple-900/60 bg-purple-950/20 p-6 shadow-xl space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-purple-900/40 pb-3 gap-2">
-              <div className="flex items-center gap-2 text-purple-300">
-                <span className="text-xl">💰</span>
-                <div>
-                  <h2 className="text-lg font-black text-white">Relatório de Comissões dos Funcionários</h2>
-                  <p className="text-xs text-slate-400">Acerto do dono com colaboradores (Moto R$ 30, Carro R$ 35, Caminhão R$ 45)</p>
-                </div>
-              </div>
-              <span className="text-xs font-bold text-purple-300 bg-purple-950/80 border border-purple-800 px-3 py-1 rounded-xl">
-                Total a Pagar: R$ {totalComissoes.toFixed(2)}
-              </span>
-            </div>
-
-            {resumoComissoes.length === 0 ? (
-              <p className="text-xs text-slate-400 py-4 text-center">Nenhuma venda registrada com comissão neste período.</p>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {resumoComissoes.map(f => (
-                  <div key={f.nome} className="rounded-xl border border-purple-900/50 bg-[#0a1120] p-4 space-y-2 shadow-md">
-                    <div className="flex items-center justify-between">
-                      <span className="font-extrabold text-white text-sm">{f.nome}</span>
-                      <span className="rounded bg-purple-900/60 px-2.5 py-1 text-xs font-black text-purple-300 border border-purple-700">
-                        R$ {f.totalComissao.toFixed(2)}
-                      </span>
-                    </div>
-
-                    <div className="text-xs text-slate-400 space-y-1.5 pt-2 border-t border-[#1e3256]">
-                      <p>Vendas Realizadas: <strong className="text-white">{f.totalVendas}</strong></p>
-                      <div className="flex flex-wrap gap-1.5 pt-1">
-                        {f.motosCount > 0 && (
-                          <span className="bg-[#111d33] px-2 py-0.5 rounded text-[10px] font-bold text-purple-300 border border-purple-900">
-                            🛵 {f.motosCount}x Moto (R$ {f.motosCount * 30})
-                          </span>
-                        )}
-                        {f.carrosCount > 0 && (
-                          <span className="bg-[#111d33] px-2 py-0.5 rounded text-[10px] font-bold text-purple-300 border border-purple-900">
-                            🚗 {f.carrosCount}x Carro (R$ {f.carrosCount * 35})
-                          </span>
-                        )}
-                        {f.caminhoesCount > 0 && (
-                          <span className="bg-[#111d33] px-2 py-0.5 rounded text-[10px] font-bold text-purple-300 border border-purple-900">
-                            🚛 {f.caminhoesCount}x Caminhão (R$ {f.caminhoesCount * 45})
-                          </span>
-                        )}
-                        {f.outrosCount > 0 && (
-                          <span className="bg-[#111d33] px-2 py-0.5 rounded text-[10px] font-bold text-purple-300 border border-purple-900">
-                            🏷️ {f.outrosCount}x Outras
-                          </span>
-                        )}
-                        {f.motosCount === 0 && f.carrosCount === 0 && f.caminhoesCount === 0 && f.outrosCount === 0 && (
-                          <span className="text-[10px] text-slate-500 italic">Sem comissões acumuladas</span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* CONTAGEM DIRETA DE ESTOQUE POR MARCA */}
-          <div className="rounded-2xl border border-[#1e3256] bg-[#0a1120] p-6 shadow-xl">
-            <h2 className="text-lg font-bold text-white mb-4">Estoque Atual em Tempo Real por Marca</h2>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              {contagemPorMarca.map(m => (
-                <div key={m.marca} className="flex items-center justify-between rounded-xl border border-[#1e3256] bg-[#111d33] p-3.5">
-                  <span className="font-extrabold text-sm text-slate-200">{m.marca}</span>
-                  <span className="rounded-lg bg-[#004b9a] px-3 py-1 text-xs font-black text-white">
-                    {m.total} un
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* RELATÓRIO DE VENDAS COMPLETO */}
-          <div className="rounded-2xl border border-[#1e3256] bg-[#0a1120] p-6 shadow-xl space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-[#1e3256] pb-4 gap-2">
-              <div>
-                <h2 className="text-lg font-bold text-white flex items-center gap-2">
-                  <TrendingUp className="h-5 w-5 text-emerald-400" />
-                  Relatório de Vendas ({salesFiltradas.length} vendas encontradas)
-                </h2>
-                <p className="text-xs text-slate-400">Atualização em tempo real ativada ao focar o app.</p>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={handleExportCSV}
-                  className="rounded-xl border border-emerald-700 bg-emerald-950/60 px-3 py-1.5 text-xs font-bold text-emerald-300 hover:bg-emerald-900 transition-all flex items-center gap-1.5"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>BAIXAR RELATÓRIO CSV</span>
-                </button>
-              </div>
-            </div>
-
-            {salesFiltradas.length === 0 ? (
-              <p className="text-xs text-slate-400 py-8 text-center">Nenhuma venda registrada neste período.</p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-[#111d33] uppercase text-slate-300 font-bold border-b border-[#1e3256]">
-                    <tr>
-                      <th className="px-4 py-3">Código</th>
-                      <th className="px-4 py-3">Data / Hora</th>
-                      <th className="px-4 py-3">Vendedor</th>
-                      <th className="px-4 py-3">Cliente</th>
-                      <th className="px-4 py-3">Pagamento</th>
-                      <th className="px-4 py-3">Comissão Func.</th>
-                      <th className="px-4 py-3 text-right">Total Pago</th>
-                      {isAdmin && <th className="px-4 py-3 text-right">Lucro Estimado</th>}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#1e3256]/60">
-                    {salesFiltradas.map(venda => {
-                      let custoVenda = 0;
-                      if (Array.isArray(venda.itens)) {
-                        venda.itens.forEach(item => {
-                          const prod = safeProducts.find(p => p.id === item.produtoId);
-                          if (prod) custoVenda += (prod.precoCusto || 0) * item.quantidade;
-                        });
-                      }
-                      const lucroVenda = (venda.total || 0) - custoVenda;
-
-                      return (
-                        <tr key={venda.id} className="hover:bg-[#111d33]/50 transition-colors">
-                          <td className="px-4 py-3 font-extrabold text-white">{venda.codigoVenda}</td>
-                          <td className="px-4 py-3 text-slate-400">
-                            {new Date(venda.dataVenda).toLocaleString('pt-BR')}
-                          </td>
-                          <td className="px-4 py-3 font-semibold text-slate-200">{venda.usuarioNome}</td>
-                          <td className="px-4 py-3 text-slate-300">{venda.clienteNome || 'Balcão'}</td>
-                          <td className="px-4 py-3">
-                            <span className="rounded bg-[#111d33] px-2 py-0.5 font-bold text-emerald-400 border border-[#1e3256]">
-                              {venda.formaPagamento}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 text-purple-400 font-semibold">
-                            {(venda.valorComissao || 0) > 0 ? (
-                              <span className="rounded bg-purple-950 px-2 py-0.5 text-[10px] font-bold text-purple-300 border border-purple-800">
-                                R$ {venda.valorComissao?.toFixed(2)} ({venda.tipoComissao || 'Outro'})
-                              </span>
-                            ) : (
-                              '-'
-                            )}
-                          </td>
-                          <td className="px-4 py-3 text-right font-black text-emerald-400 text-sm">
+                {salesFiltradas.length === 0 ? (
+                  <Card padding="lg" className="text-center text-sm text-ink-secondary">
+                    Nenhuma venda encontrada para o período selecionado.
+                  </Card>
+                ) : (
+                  <TableContainer>
+                    <TableHead>
+                      <tr>
+                        <Th>Código</Th>
+                        <Th>Cliente</Th>
+                        <Th>Vendedor</Th>
+                        <Th>Pagamento</Th>
+                        <Th>Comissão</Th>
+                        <Th className="text-right">Total</Th>
+                      </tr>
+                    </TableHead>
+                    <TableBody>
+                      {salesFiltradas.slice(0, 8).map((venda) => (
+                        <TableRow key={venda.id}>
+                          <Td className="font-medium text-ink tabular-nums">
+                            {venda.codigoVenda}
+                          </Td>
+                          <Td>{venda.clienteNome || 'Cliente de Balcão'}</Td>
+                          <Td className="text-ink-secondary">{venda.usuarioNome}</Td>
+                          <Td>
+                            <Badge variant="neutral">{venda.formaPagamento}</Badge>
+                          </Td>
+                          <Td className="text-ink-secondary tabular-nums">
+                            {venda.valorComissao && venda.valorComissao > 0
+                              ? `R$ ${venda.valorComissao.toFixed(2)}`
+                              : '—'}
+                          </Td>
+                          <Td className="text-right font-semibold text-ink-metric tabular-nums">
                             R$ {(venda.total || 0).toFixed(2)}
-                          </td>
-                          {isAdmin && (
-                            <td className="px-4 py-3 text-right font-black text-teal-300">
-                              R$ {lucroVenda.toFixed(2)}
-                            </td>
-                          )}
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                          </Td>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </TableContainer>
+                )}
               </div>
             )}
-          </div>
-
-        </main>
-      </div>
+          </>
+        )}
+      </AppShell>
 
       <POSModal
         isOpen={isPOSOpen}
@@ -600,6 +764,6 @@ export default function DashboardPage() {
         usuario={sessionUser}
         onSaleSuccess={() => void fetchDashboardData(true, true)}
       />
-    </div>
+    </>
   );
 }

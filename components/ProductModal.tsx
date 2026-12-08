@@ -1,8 +1,16 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { X, Upload, Battery, AlertCircle } from 'lucide-react';
-import { Product, TipoProduto, PoloBateria, AplicacaoBateria, TecnologiaBateria } from '@/lib/db';
+import { X, Battery, AlertCircle } from 'lucide-react';
+import {
+  Product,
+  TipoProduto,
+  PoloBateria,
+  AplicacaoBateria,
+  TecnologiaBateria,
+} from '@/lib/db';
+import { Button } from './ui/Button';
+import { Input, Select } from './ui/Input';
 
 interface ProductModalProps {
   isOpen: boolean;
@@ -17,7 +25,7 @@ export default function ProductModal({
   onClose,
   productToEdit,
   defaultTipo = 'NOVA',
-  onSaved
+  onSaved,
 }: ProductModalProps) {
   const [tipo, setTipo] = useState<TipoProduto>(defaultTipo);
   const [marca, setMarca] = useState('');
@@ -109,7 +117,7 @@ export default function ProductModal({
         estoque,
         estoqueMinimo,
         imagemUrl,
-        descricao
+        descricao,
       };
 
       const url = productToEdit ? `/api/produtos/${productToEdit.id}` : '/api/produtos';
@@ -118,7 +126,7 @@ export default function ProductModal({
       const res = await fetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
       });
 
       const data = await res.json();
@@ -136,239 +144,188 @@ export default function ProductModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-      <div className="relative max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[#1e3256] bg-[#0a1120] p-6 shadow-2xl">
-        
-        <div className="flex items-center justify-between border-b border-[#1e3256] pb-4 mb-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]">
+      <div className="relative max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[20px] border border-line bg-card p-6 text-ink shadow-xl">
+        <div className="flex items-center justify-between border-b border-line pb-4 mb-5">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#004b9a] text-white">
-              <Battery className="h-5 w-5" />
+            <div className="flex h-10 w-10 items-center justify-center rounded-[12px] bg-limebrand-soft text-limebrand-fg dark:text-limebrand">
+              <Battery className="h-[18px] w-[18px]" strokeWidth={1.75} />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-white">
-                {productToEdit ? 'Editar Bateria' : `Cadastrar Bateria ${tipo === 'NOVA' ? 'Nova' : 'Semi-Nova'}`}
+              <h2 className="text-base font-semibold text-ink">
+                {productToEdit ? 'Editar bateria' : 'Cadastrar bateria'}
               </h2>
-              <p className="text-xs text-slate-400">Preencha as especificações técnicas e quantidade.</p>
+              <p className="text-xs text-ink-secondary">
+                Preencha os dados técnicos e comerciais do produto.
+              </p>
             </div>
           </div>
-          <button onClick={onClose} className="rounded-lg p-1.5 text-slate-400 hover:text-white">
-            <X className="h-5 w-5" />
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex h-8 w-8 items-center justify-center rounded-[10px] text-ink-secondary hover:bg-subtle hover:text-ink cursor-pointer"
+          >
+            <X className="h-4 w-4" strokeWidth={1.75} />
           </button>
         </div>
 
         {errorMsg && (
-          <div className="mb-4 flex items-center gap-2 rounded-lg bg-red-950/60 border border-red-800 p-3 text-xs text-red-300">
-            <AlertCircle className="h-4 w-4 text-red-400 flex-shrink-0" />
+          <div className="mb-4 flex items-center gap-2 rounded-[12px] border border-negative/30 bg-negative/10 p-3 text-xs text-negative">
+            <AlertCircle className="h-4 w-4 shrink-0" strokeWidth={1.75} />
             <span>{errorMsg}</span>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4 text-xs">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block font-semibold text-slate-300 mb-1">Tipo da Bateria</label>
-              <select
-                value={tipo}
-                onChange={e => setTipo(e.target.value as TipoProduto)}
-                className="w-full rounded-lg border border-[#1e3256] bg-[#111d33] p-2.5 text-white"
-              >
-                <option value="NOVA">Nova (Lacrada com Garantia)</option>
-                <option value="SEMI_NOVA">Semi-Nova (Testada / Recondicionada)</option>
-              </select>
-            </div>
-            <div>
-              <label className="block font-semibold text-slate-300 mb-1">Marca *</label>
-              <input
-                type="text"
-                placeholder="Ex: MOURA, HELIAR, BOSCH, KONDOR"
-                value={marca}
-                onChange={e => setMarca(e.target.value)}
-                className="w-full rounded-lg border border-[#1e3256] bg-[#111d33] p-2.5 text-white"
-                required
-              />
-            </div>
-          </div>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <Select
+              label="Tipo"
+              value={tipo}
+              onChange={(e) => setTipo(e.target.value as TipoProduto)}
+            >
+              <option value="NOVA">Nova</option>
+              <option value="SEMI_NOVA">Semi-nova</option>
+            </Select>
 
-          <div className="grid grid-cols-3 gap-3">
-            <div>
-              <label className="block font-semibold text-slate-300 mb-1">Modelo *</label>
-              <input
-                type="text"
-                placeholder="Ex: M60AD, H60HD"
-                value={modelo}
-                onChange={e => setModelo(e.target.value)}
-                className="w-full rounded-lg border border-[#1e3256] bg-[#111d33] p-2.5 text-white"
-                required
-              />
-            </div>
-            <div>
-              <label className="block font-semibold text-slate-300 mb-1">Amperagem (Ah) *</label>
-              <input
-                type="number"
-                value={amperagem}
-                onChange={e => setAmperagem(parseInt(e.target.value) || 0)}
-                className="w-full rounded-lg border border-[#1e3256] bg-[#111d33] p-2.5 text-white"
-                required
-              />
-            </div>
-            <div>
-              <label className="block font-semibold text-slate-300 mb-1">CCA (Partida a frio)</label>
-              <input
-                type="number"
-                value={cca}
-                onChange={e => setCca(parseInt(e.target.value) || 0)}
-                className="w-full rounded-lg border border-[#1e3256] bg-[#111d33] p-2.5 text-white"
-              />
-            </div>
-          </div>
+            <Input
+              label="Marca *"
+              placeholder="Ex: MOURA"
+              value={marca}
+              onChange={(e) => setMarca(e.target.value)}
+              required
+            />
 
-          <div className="grid grid-cols-4 gap-3">
-            <div>
-              <label className="block font-semibold text-slate-300 mb-1">Voltagem</label>
-              <select
-                value={voltagem}
-                onChange={e => setVoltagem(e.target.value)}
-                className="w-full rounded-lg border border-[#1e3256] bg-[#111d33] p-2.5 text-white"
-              >
-                <option value="12V">12V</option>
-                <option value="24V">24V</option>
-                <option value="6V">6V</option>
-              </select>
-            </div>
-            <div>
-              <label className="block font-semibold text-slate-300 mb-1">Lado do Polo</label>
-              <select
-                value={polo}
-                onChange={e => setPolo(e.target.value as PoloBateria)}
-                className="w-full rounded-lg border border-[#1e3256] bg-[#111d33] p-2.5 text-white"
-              >
-                <option value="DIREITO">Direito (+ Direita)</option>
-                <option value="ESQUERDO">Esquerdo (+ Esquerda)</option>
-              </select>
-            </div>
-            <div>
-              <label className="block font-semibold text-slate-300 mb-1">Aplicação</label>
-              <select
-                value={aplicacao}
-                onChange={e => setAplicacao(e.target.value as AplicacaoBateria)}
-                className="w-full rounded-lg border border-[#1e3256] bg-[#111d33] p-2.5 text-white"
-              >
-                <option value="CARRO">Carro de Passeio / SUV</option>
-                <option value="MOTO">Moto / Quadriciclo</option>
-                <option value="CAMINHAO">Caminhão / Pesado</option>
-                <option value="ESTACIONARIA">Estacionária / Nobreak</option>
-                <option value="SOM">Som Automotivo</option>
-              </select>
-            </div>
-            <div>
-              <label className="block font-semibold text-slate-300 mb-1">Tecnologia</label>
-              <select
-                value={tecnologia}
-                onChange={e => setTecnologia(e.target.value as TecnologiaBateria)}
-                className="w-full rounded-lg border border-[#1e3256] bg-[#111d33] p-2.5 text-white"
-              >
-                <option value="SLI">SLI (Padrão Alagada)</option>
-                <option value="EFB">EFB (Start-Stop Básico)</option>
-                <option value="AGM">AGM (Start-Stop Avançado)</option>
-                <option value="GEL">GEL / Lítio</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-4 gap-3">
-            <div>
-              <label className="block font-semibold text-slate-300 mb-1">Garantia (Meses)</label>
-              <input
-                type="number"
-                value={garantiaMeses}
-                onChange={e => setGarantiaMeses(parseInt(e.target.value) || 0)}
-                className="w-full rounded-lg border border-[#1e3256] bg-[#111d33] p-2.5 text-white"
-              />
-            </div>
-            <div>
-              <label className="block font-semibold text-slate-300 mb-1">Saúde (%)</label>
-              <input
-                type="number"
-                min="1"
-                max="100"
-                value={saudePct}
-                onChange={e => setSaudePct(parseInt(e.target.value) || 100)}
-                className="w-full rounded-lg border border-[#1e3256] bg-[#111d33] p-2.5 text-white"
-              />
-            </div>
-            <div>
-              <label className="block font-semibold text-slate-300 mb-1">Preço Custo (R$)</label>
-              <input
-                type="number"
-                step="0.01"
-                value={precoCusto}
-                onChange={e => setPrecoCusto(parseFloat(e.target.value) || 0)}
-                className="w-full rounded-lg border border-[#1e3256] bg-[#111d33] p-2.5 text-white"
-              />
-            </div>
-            <div>
-              <label className="block font-semibold text-slate-300 mb-1">Preço Venda (R$) *</label>
-              <input
-                type="number"
-                step="0.01"
-                value={precoVenda}
-                onChange={e => setPrecoVenda(parseFloat(e.target.value) || 0)}
-                className="w-full rounded-lg border border-[#1e3256] bg-[#111d33] p-2.5 text-emerald-400 font-bold"
-                required
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block font-semibold text-slate-300 mb-1">Estoque Atual (Unidades)</label>
-              <input
-                type="number"
-                value={estoque}
-                onChange={e => setEstoque(parseInt(e.target.value) || 0)}
-                className="w-full rounded-lg border border-[#1e3256] bg-[#111d33] p-2.5 text-white font-bold"
-              />
-            </div>
-            <div>
-              <label className="block font-semibold text-slate-300 mb-1">Estoque Mínimo (Alerta)</label>
-              <input
-                type="number"
-                value={estoqueMinimo}
-                onChange={e => setEstoqueMinimo(parseInt(e.target.value) || 0)}
-                className="w-full rounded-lg border border-[#1e3256] bg-[#111d33] p-2.5 text-white"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block font-semibold text-slate-300 mb-1">Observações / Descrição</label>
-            <textarea
-              rows={2}
-              placeholder="Detalhes adicionais de uso, tabela de aplicação em carros..."
-              value={descricao}
-              onChange={e => setDescricao(e.target.value)}
-              className="w-full rounded-lg border border-[#1e3256] bg-[#111d33] p-2.5 text-white"
+            <Input
+              label="Modelo *"
+              placeholder="Ex: M60AD"
+              value={modelo}
+              onChange={(e) => setModelo(e.target.value)}
+              required
             />
           </div>
 
-          <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#1e3256]">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg border border-[#1e3256] px-4 py-2 text-slate-300 hover:bg-[#111d33]"
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <Input
+              label="Amperagem (Ah)"
+              type="number"
+              value={amperagem}
+              onChange={(e) => setAmperagem(Number(e.target.value))}
+            />
+            <Input
+              label="Voltagem"
+              value={voltagem}
+              onChange={(e) => setVoltagem(e.target.value)}
+            />
+            <Input
+              label="CCA"
+              type="number"
+              value={cca}
+              onChange={(e) => setCca(Number(e.target.value))}
+            />
+            <Select
+              label="Polo"
+              value={polo}
+              onChange={(e) => setPolo(e.target.value as PoloBateria)}
             >
+              <option value="DIREITO">Direito</option>
+              <option value="ESQUERDO">Esquerdo</option>
+            </Select>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <Select
+              label="Aplicação"
+              value={aplicacao}
+              onChange={(e) => setAplicacao(e.target.value as AplicacaoBateria)}
+            >
+              <option value="CARRO">Carro</option>
+              <option value="MOTO">Moto</option>
+              <option value="CAMINHAO">Caminhão</option>
+              <option value="ESTACIONARIA">Estacionária</option>
+              <option value="SOM">Som Automotivo</option>
+            </Select>
+
+            <Select
+              label="Tecnologia"
+              value={tecnologia}
+              onChange={(e) => setTecnologia(e.target.value as TecnologiaBateria)}
+            >
+              <option value="SLI">SLI (Convencional)</option>
+              <option value="EFB">EFB (Start-Stop)</option>
+              <option value="AGM">AGM (Start-Stop)</option>
+              <option value="GEL">GEL</option>
+            </Select>
+
+            <Input
+              label="Garantia (meses)"
+              type="number"
+              value={garantiaMeses}
+              onChange={(e) => setGarantiaMeses(Number(e.target.value))}
+            />
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <Input
+              label="Preço custo (R$)"
+              type="number"
+              step="0.01"
+              value={precoCusto}
+              onChange={(e) => setPrecoCusto(Number(e.target.value))}
+            />
+            <Input
+              label="Preço venda (R$) *"
+              type="number"
+              step="0.01"
+              value={precoVenda}
+              onChange={(e) => setPrecoVenda(Number(e.target.value))}
+              required
+            />
+            <Input
+              label="Estoque atual"
+              type="number"
+              value={estoque}
+              onChange={(e) => setEstoque(Number(e.target.value))}
+            />
+            <Input
+              label="Estoque mínimo"
+              type="number"
+              value={estoqueMinimo}
+              onChange={(e) => setEstoqueMinimo(Number(e.target.value))}
+            />
+          </div>
+
+          {tipo === 'SEMI_NOVA' && (
+            <Input
+              label="Saúde da bateria (%)"
+              type="number"
+              min={0}
+              max={100}
+              value={saudePct}
+              onChange={(e) => setSaudePct(Number(e.target.value))}
+            />
+          )}
+
+          <div className="space-y-1.5">
+            <label className="block text-xs font-medium text-ink">Descrição</label>
+            <textarea
+              rows={2}
+              value={descricao}
+              onChange={(e) => setDescricao(e.target.value)}
+              placeholder="Informações adicionais da bateria..."
+              className="w-full rounded-[12px] border border-line bg-card p-3 text-sm text-ink placeholder:text-ink-secondary/70 focus:border-ink-metric focus:outline-none"
+            />
+          </div>
+
+          <div className="flex items-center justify-end gap-2 border-t border-line pt-4">
+            <Button variant="secondary" onClick={onClose}>
               Cancelar
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="rounded-lg bg-gradient-to-r from-[#004b9a] to-[#0262c7] px-5 py-2 font-bold text-white shadow-md hover:brightness-110"
-            >
-              {saving ? 'SALVANDO...' : 'SALVAR BATERIA'}
-            </button>
+            </Button>
+            <Button type="submit" variant="primary" disabled={saving}>
+              {saving ? 'Salvando...' : productToEdit ? 'Salvar alterações' : 'Cadastrar bateria'}
+            </Button>
           </div>
         </form>
-
       </div>
     </div>
   );

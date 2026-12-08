@@ -1,32 +1,47 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import Navbar from '@/components/Navbar';
-import Sidebar from '@/components/Sidebar';
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  Users,
+  UserPlus,
+  Search,
+  Edit,
+  Trash2,
+  AlertCircle,
+  AlertTriangle,
+} from 'lucide-react';
 import UserModal from '@/components/UserModal';
+import POSModal from '@/components/POSModal';
 import { User } from '@/lib/db';
-import { UserPlus, Shield, CheckCircle, XCircle, Search, Edit, Trash2, Users, AlertTriangle } from 'lucide-react';
+import { AppShell } from '@/components/ui/AppShell';
+import { Card, Skeleton } from '@/components/ui/Card';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Input } from '@/components/ui/Input';
+import { TableContainer, TableHead, TableBody, TableRow, Th, Td } from '@/components/ui/Table';
 
 export default function UsuariosPage() {
   const [users, setUsers] = useState<User[]>([]);
   const [sessionUser, setSessionUser] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
-  
+
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [userToEdit, setUserToEdit] = useState<User | null>(null);
+  const [isPOSOpen, setIsPOSOpen] = useState(false);
 
-  // Exclusão
   const [userToDelete, setUserToDelete] = useState<User | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
 
   const fetchSessionAndUsers = async (force = false) => {
+    setErrorMsg('');
     try {
       const fetchOpts: RequestInit | undefined = force ? { cache: 'no-store' } : undefined;
       const [resMe, resUsers] = await Promise.all([
         fetch('/api/auth/me', fetchOpts),
-        fetch('/api/usuarios', fetchOpts)
+        fetch('/api/usuarios', fetchOpts),
       ]);
 
       if (resMe.ok) {
@@ -36,21 +51,21 @@ export default function UsuariosPage() {
 
       if (resUsers.ok) {
         const dataUsers = await resUsers.json();
-        if (Array.isArray(dataUsers)) {
-          setUsers(dataUsers);
-        } else if (Array.isArray(dataUsers.users)) {
-          setUsers(dataUsers.users);
-        }
+        if (Array.isArray(dataUsers)) setUsers(dataUsers);
+        else if (Array.isArray(dataUsers.users)) setUsers(dataUsers.users);
+      } else if (resUsers.status !== 401) {
+        setErrorMsg('Não foi possível carregar a lista de funcionários.');
       }
     } catch (err) {
       console.error('Erro ao carregar usuários:', err);
+      setErrorMsg('Falha de conexão ao carregar usuários.');
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchSessionAndUsers();
+    void fetchSessionAndUsers(false);
   }, []);
 
   const handleOpenCreate = () => {
@@ -70,7 +85,7 @@ export default function UsuariosPage() {
 
     try {
       const res = await fetch(`/api/usuarios?id=${userToDelete.id}`, {
-        method: 'DELETE'
+        method: 'DELETE',
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Erro ao excluir funcionário');
@@ -84,222 +99,177 @@ export default function UsuariosPage() {
     }
   };
 
-  const safeUsers = Array.isArray(users) ? users : [];
   const isAdmin = sessionUser?.role === 'ADMIN';
 
-  const filteredUsers = safeUsers.filter(u =>
-    (u.nome && u.nome.toLowerCase().includes(searchTerm.toLowerCase())) ||
-    (u.email && u.email.toLowerCase().includes(searchTerm.toLowerCase())) ||
-    (u.matricula && u.matricula.toLowerCase().includes(searchTerm.toLowerCase()))
-  );
+  const filteredUsers = useMemo(() => {
+    const safeUsers = Array.isArray(users) ? users : [];
+    const term = searchTerm.toLowerCase();
+    return safeUsers.filter(
+      (u) =>
+        (u.nome && u.nome.toLowerCase().includes(term)) ||
+        (u.email && u.email.toLowerCase().includes(term)) ||
+        (u.matricula && u.matricula.toLowerCase().includes(term))
+    );
+  }, [users, searchTerm]);
 
   return (
-    <div className="min-h-screen bg-[#060b14] text-slate-100 flex flex-col font-sans">
-      <Navbar sessionUser={sessionUser} />
-
-      <div className="flex flex-1 flex-col md:flex-row">
-        <Sidebar user={sessionUser} activePath="/usuarios" />
-
-        <main className="flex-1 p-4 md:p-8 space-y-6">
-          
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-[#1e3256] pb-6">
-            <div>
-              <div className="flex items-center gap-2">
-                <Users className="h-7 w-7 text-[#004b9a]" />
-                <h1 className="text-2xl font-black text-white tracking-tight">Equipe & Controle de Funcionários</h1>
-              </div>
-              <p className="text-xs md:text-sm text-slate-400 mt-1">
-                Cadastre, altere dados/senhas e gerencie a equipe de vendas do balcão.
-              </p>
-            </div>
-
-            {isAdmin && (
-              <button
-                onClick={handleOpenCreate}
-                className="w-full sm:w-auto flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#004b9a] via-[#0262c7] to-[#004b9a] px-5 py-3 text-sm font-black text-white shadow-xl hover:brightness-110 active:scale-95 transition-all"
-              >
-                <UserPlus className="h-4 w-4" />
-                <span>+ Novo Funcionário</span>
-              </button>
-            )}
-          </div>
-
-          {/* Filtros */}
-          <div className="flex items-center gap-3 bg-[#0a1120] border border-[#1e3256] rounded-2xl p-3 shadow-lg">
-            <Search className="h-5 w-5 text-slate-400 ml-1" />
-            <input
-              type="text"
-              placeholder="Buscar por nome, e-mail ou matrícula (ex: FUN001)..."
+    <>
+      <AppShell
+        title="Equipe & Usuários"
+        icon={<Users className="h-[18px] w-[18px]" strokeWidth={1.75} />}
+        user={sessionUser}
+        onOpenPOS={() => setIsPOSOpen(true)}
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="w-full sm:max-w-sm">
+            <Input
+              placeholder="Buscar por nome, e-mail ou matrícula..."
               value={searchTerm}
-              onChange={e => setSearchTerm(e.target.value)}
-              className="w-full bg-transparent text-xs text-white placeholder-slate-500 focus:outline-none"
+              onChange={(e) => setSearchTerm(e.target.value)}
+              leftIcon={<Search className="h-4 w-4" strokeWidth={1.75} />}
             />
           </div>
 
-          {/* Lista de Usuários */}
-          <div className="rounded-2xl border border-[#1e3256] bg-[#0a1120] overflow-hidden shadow-xl">
-            
-            {loading ? (
-              <div className="p-12 text-center text-slate-400">
-                <div className="inline-block animate-spin rounded-full h-8 w-8 border-4 border-[#004b9a] border-t-transparent mb-3"></div>
-                <p className="text-xs font-semibold">Carregando equipe...</p>
-              </div>
-            ) : filteredUsers.length === 0 ? (
-              <div className="p-12 text-center text-slate-400">
-                <p className="text-sm font-semibold">Nenhum funcionário encontrado.</p>
-                <p className="text-xs text-slate-500 mt-1">Tente pesquisar com outro termo ou cadastre um novo funcionário.</p>
-              </div>
-            ) : (
-              <div>
-                {/* Visualização Desktop (Tabela) */}
-                <div className="hidden md:block overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-[#111d33] text-xs uppercase text-slate-300 font-bold border-b border-[#1e3256]">
-                      <tr>
-                        <th className="px-6 py-4">Colaborador</th>
-                        <th className="px-6 py-4">Matrícula</th>
-                        <th className="px-6 py-4">Perfil de Acesso</th>
-                        <th className="px-6 py-4">Status</th>
-                        {isAdmin && <th className="px-6 py-4 text-right">Ações</th>}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#1e3256]/60">
-                      {filteredUsers.map(u => (
-                        <tr key={u.id} className="hover:bg-[#111d33]/50 transition-colors">
-                          <td className="px-6 py-4">
-                            <div className="flex items-center gap-3">
-                              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#004b9a]/20 border border-[#004b9a]/40 text-[#004b9a] font-black text-sm">
-                                {u.nome ? u.nome.charAt(0).toUpperCase() : 'U'}
-                              </div>
-                              <div>
-                                <p className="font-bold text-white text-sm">{u.nome}</p>
-                                <p className="text-xs text-slate-400">{u.email}</p>
-                              </div>
-                            </div>
-                          </td>
-                          <td className="px-6 py-4">
-                            <span className="font-mono text-xs font-bold text-slate-300 bg-[#111d33] px-2.5 py-1 rounded-md border border-[#1e3256]">
-                              {u.matricula}
-                            </span>
-                          </td>
-                          <td className="px-6 py-4">
-                            {u.role === 'ADMIN' ? (
-                              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 px-3 py-1 text-xs font-bold text-amber-400 border border-amber-500/30">
-                                <Shield className="h-3.5 w-3.5" /> Dono / Admin
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-500/20 px-3 py-1 text-xs font-bold text-blue-400 border border-blue-500/30">
-                                Funcionário (Balcão)
-                              </span>
-                            )}
-                          </td>
-                          <td className="px-6 py-4">
-                            {u.ativo !== false ? (
-                              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400">
-                                <CheckCircle className="h-4 w-4" /> Ativo
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-400">
-                                <XCircle className="h-4 w-4" /> Inativo
-                              </span>
-                            )}
-                          </td>
-                          {isAdmin && (
-                            <td className="px-6 py-4 text-right">
-                              <div className="flex items-center justify-end gap-2">
-                                <button
-                                  onClick={() => handleOpenEdit(u)}
-                                  className="flex items-center gap-1.5 rounded-lg border border-[#1e3256] bg-[#111d33] px-3 py-1.5 text-xs font-bold text-slate-200 hover:bg-[#1e3256] hover:text-white transition-all"
-                                >
-                                  <Edit className="h-3.5 w-3.5 text-blue-400" />
-                                  <span>Editar</span>
-                                </button>
-                                
-                                {u.id !== sessionUser?.id && (
-                                  <button
-                                    onClick={() => setUserToDelete(u)}
-                                    className="flex items-center gap-1.5 rounded-lg border border-red-900/50 bg-red-950/40 px-3 py-1.5 text-xs font-bold text-red-300 hover:bg-red-900/70 hover:text-white transition-all"
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5 text-red-400" />
-                                    <span>Excluir</span>
-                                  </button>
-                                )}
-                              </div>
-                            </td>
-                          )}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+          {isAdmin && (
+            <Button variant="primary" onClick={handleOpenCreate}>
+              <UserPlus className="h-4 w-4" strokeWidth={2} />
+              <span>Novo funcionário</span>
+            </Button>
+          )}
+        </div>
 
-                {/* Visualização Mobile (Cards) */}
-                <div className="block md:hidden divide-y divide-[#1e3256]">
-                  {filteredUsers.map(u => (
-                    <div key={u.id} className="p-4 space-y-3">
-                      <div className="flex items-start justify-between">
-                        <div className="flex items-center gap-3">
-                          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#004b9a]/20 border border-[#004b9a]/40 text-[#004b9a] font-bold">
-                            {u.nome ? u.nome.charAt(0).toUpperCase() : 'U'}
-                          </div>
-                          <div>
-                            <p className="font-bold text-white text-sm">{u.nome}</p>
-                            <p className="text-xs text-slate-400">{u.email}</p>
-                          </div>
-                        </div>
+        {errorMsg && (
+          <div className="flex items-center gap-2 rounded-[14px] border border-negative/30 bg-negative/10 px-4 py-3 text-xs text-negative">
+            <AlertCircle className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+            <span>{errorMsg}</span>
+          </div>
+        )}
 
-                        <span className="font-mono text-xs font-bold text-slate-300 bg-[#111d33] px-2 py-0.5 rounded border border-[#1e3256]">
-                          {u.matricula}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center justify-between pt-1">
-                        <div>
-                          {u.role === 'ADMIN' ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2.5 py-0.5 text-xs font-bold text-amber-400 border border-amber-500/30">
-                              <Shield className="h-3 w-3" /> Dono
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-blue-500/20 px-2.5 py-0.5 text-xs font-bold text-blue-400 border border-blue-500/30">
-                              Funcionário
-                            </span>
-                          )}
-                        </div>
-
-                        {isAdmin && (
-                          <div className="flex items-center gap-2">
-                            <button
-                              onClick={() => handleOpenEdit(u)}
-                              className="flex items-center gap-1 rounded-lg border border-[#1e3256] bg-[#111d33] px-3 py-1.5 text-xs font-semibold text-slate-200"
+        {loading ? (
+          <div className="space-y-3">
+            <Skeleton className="h-12 w-full" />
+            <Skeleton className="h-14 w-full" />
+            <Skeleton className="h-14 w-full" />
+          </div>
+        ) : filteredUsers.length === 0 ? (
+          <Card padding="lg" className="text-center space-y-2">
+            <p className="text-sm font-medium text-ink">Nenhum usuário encontrado</p>
+            <p className="text-xs text-ink-secondary">
+              Cadastre colaboradores ou ajuste o termo de busca.
+            </p>
+          </Card>
+        ) : (
+          <>
+            <TableContainer className="hidden md:block">
+              <TableHead>
+                <tr>
+                  <Th>Nome</Th>
+                  <Th>E-mail</Th>
+                  <Th>Matrícula</Th>
+                  <Th>Perfil</Th>
+                  <Th>Status</Th>
+                  {isAdmin && <Th className="text-right">Ações</Th>}
+                </tr>
+              </TableHead>
+              <TableBody>
+                {filteredUsers.map((u) => (
+                  <TableRow key={u.id}>
+                    <Td className="font-medium text-ink">{u.nome}</Td>
+                    <Td className="text-ink-secondary">{u.email}</Td>
+                    <Td className="text-ink-secondary tabular-nums">{u.matricula}</Td>
+                    <Td>
+                      <Badge variant={u.role === 'ADMIN' ? 'lime' : 'neutral'}>
+                        {u.role === 'ADMIN' ? 'Administrador' : 'Funcionário'}
+                      </Badge>
+                    </Td>
+                    <Td>
+                      <Badge variant={u.ativo !== false ? 'success' : 'danger'}>
+                        {u.ativo !== false ? 'Ativo' : 'Inativo'}
+                      </Badge>
+                    </Td>
+                    {isAdmin && (
+                      <Td className="text-right">
+                        <div className="inline-flex items-center justify-end gap-1">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleOpenEdit(u)}
+                            title="Editar"
+                          >
+                            <Edit className="h-4 w-4" strokeWidth={1.75} />
+                          </Button>
+                          {u.email?.toLowerCase() !== 'admin@jmixbaterias.com.br' && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => {
+                                setDeleteError('');
+                                setUserToDelete(u);
+                              }}
+                              title="Excluir"
+                              className="hover:text-negative"
                             >
-                              <Edit className="h-3.5 w-3.5 text-blue-400" />
-                              <span>Editar</span>
-                            </button>
+                              <Trash2 className="h-4 w-4" strokeWidth={1.75} />
+                            </Button>
+                          )}
+                        </div>
+                      </Td>
+                    )}
+                  </TableRow>
+                ))}
+              </TableBody>
+            </TableContainer>
 
-                            {u.id !== sessionUser?.id && (
-                              <button
-                                onClick={() => setUserToDelete(u)}
-                                className="flex items-center gap-1 rounded-lg border border-red-900/50 bg-red-950/40 px-3 py-1.5 text-xs font-semibold text-red-300"
-                              >
-                                <Trash2 className="h-3.5 w-3.5 text-red-400" />
-                                <span>Excluir</span>
-                              </button>
-                            )}
-                          </div>
+            {/* Mobile / Tablet pequeno Cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 md:hidden">
+              {filteredUsers.map((u) => (
+                <Card key={u.id} padding="sm" className="space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-ink">{u.nome}</p>
+                      <p className="truncate text-xs text-ink-secondary">{u.email}</p>
+                    </div>
+                    <Badge variant={u.ativo !== false ? 'success' : 'danger'}>
+                      {u.ativo !== false ? 'Ativo' : 'Inativo'}
+                    </Badge>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-2 border-t border-line">
+                    <div className="flex items-center gap-2">
+                      <Badge variant={u.role === 'ADMIN' ? 'lime' : 'neutral'}>
+                        {u.role === 'ADMIN' ? 'Admin' : 'Funcionário'}
+                      </Badge>
+                      <span className="text-xs text-ink-secondary">{u.matricula}</span>
+                    </div>
+
+                    {isAdmin && (
+                      <div className="flex items-center gap-1">
+                        <Button variant="secondary" size="sm" onClick={() => handleOpenEdit(u)}>
+                          <Edit className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        </Button>
+                        {u.email?.toLowerCase() !== 'admin@jmixbaterias.com.br' && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                              setDeleteError('');
+                              setUserToDelete(u);
+                            }}
+                            className="text-negative"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                          </Button>
                         )}
                       </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
+                    )}
+                  </div>
+                </Card>
+              ))}
+            </div>
+          </>
+        )}
+      </AppShell>
 
-          </div>
-
-        </main>
-      </div>
-
-      {/* Modal de Criar / Editar Usuário */}
       <UserModal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
@@ -307,47 +277,51 @@ export default function UsuariosPage() {
         onSaved={() => void fetchSessionAndUsers(true)}
       />
 
-      {/* Modal de Confirmação de Exclusão */}
       {userToDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl border border-red-900/60 bg-[#0a1120] p-6 shadow-2xl space-y-4">
-            
-            <div className="flex items-center gap-3 text-red-400">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-red-950 border border-red-800">
-                <AlertTriangle className="h-5 w-5" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]">
+          <div className="w-full max-w-md rounded-[20px] border border-line bg-card p-6 space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-[12px] bg-negative/10 text-negative">
+                <AlertTriangle className="h-5 w-5" strokeWidth={1.75} />
               </div>
-              <h3 className="text-lg font-bold text-white">Excluir Funcionário</h3>
+              <div>
+                <h3 className="text-base font-semibold text-ink">Excluir funcionário</h3>
+                <p className="text-xs text-ink-secondary">Esta ação não pode ser desfeita.</p>
+              </div>
             </div>
 
-            <p className="text-xs md:text-sm text-slate-300">
-              Tem certeza que deseja remover o funcionário <strong className="text-white">{userToDelete.nome}</strong> ({userToDelete.email})? 
-              Ele perderá o acesso ao sistema imediatamente.
+            <p className="text-xs sm:text-sm text-ink-secondary">
+              Tem certeza que deseja remover <strong className="text-ink">{userToDelete.nome}</strong> ({userToDelete.email})?
             </p>
 
             {deleteError && (
-              <div className="rounded-lg bg-red-950 border border-red-800 p-3 text-xs text-red-300">
+              <div className="rounded-[12px] border border-negative/30 bg-negative/10 p-3 text-xs text-negative">
                 {deleteError}
               </div>
             )}
 
-            <div className="flex items-center justify-end gap-3 pt-2">
-              <button
-                onClick={() => setUserToDelete(null)}
-                className="rounded-lg border border-[#1e3256] px-4 py-2 text-xs font-medium text-slate-300 hover:bg-[#111d33]"
-              >
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <Button variant="secondary" size="sm" onClick={() => setUserToDelete(null)}>
                 Cancelar
-              </button>
-              <button
-                onClick={handleDeleteConfirm}
+              </Button>
+              <Button
+                variant="danger"
+                size="sm"
+                onClick={() => void handleDeleteConfirm()}
                 disabled={deleting}
-                className="rounded-lg bg-gradient-to-r from-red-600 to-rose-700 px-5 py-2 text-xs font-bold text-white shadow-lg hover:brightness-110"
               >
-                {deleting ? 'EXCLUINDO...' : 'SIM, EXCLUIR'}
-              </button>
+                {deleting ? 'Excluindo...' : 'Sim, excluir'}
+              </Button>
             </div>
           </div>
         </div>
       )}
-    </div>
+
+      <POSModal
+        isOpen={isPOSOpen}
+        onClose={() => setIsPOSOpen(false)}
+        usuario={sessionUser}
+      />
+    </>
   );
 }

@@ -1,306 +1,306 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
-import Navbar from '@/components/Navbar';
-import Sidebar from '@/components/Sidebar';
-import POSModal from '@/components/POSModal';
-import { SessionUser } from '@/lib/auth';
-import { Sale } from '@/lib/db';
 import {
   ShoppingBag,
   Search,
-  Filter,
-  User,
-  QrCode,
-  CreditCard,
-  Banknote,
-  Recycle,
-  Calendar,
-  Zap,
-  Wrench
+  AlertCircle,
+  X,
 } from 'lucide-react';
+import POSModal from '@/components/POSModal';
+import { SessionUser } from '@/lib/auth';
+import { Sale } from '@/lib/db';
+import { AppShell } from '@/components/ui/AppShell';
+import { Card, Skeleton } from '@/components/ui/Card';
+import { Pill } from '@/components/ui/Pill';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Input } from '@/components/ui/Input';
+import { TableContainer, TableHead, TableBody, TableRow, Th, Td } from '@/components/ui/Table';
 
 export default function VendasPage() {
   const router = useRouter();
   const [user, setUser] = useState<SessionUser | null>(null);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
 
   const [sales, setSales] = useState<Sale[]>([]);
   const [search, setSearch] = useState('');
   const [filtroForma, setFiltroForma] = useState('TODAS');
-  
   const [selectedSale, setSelectedSale] = useState<Sale | null>(null);
   const [isPOSOpen, setIsPOSOpen] = useState(false);
 
-  useEffect(() => {
-    checkAuth();
-  }, []);
-
-  const checkAuth = async () => {
+  const fetchSales = async (force = false) => {
+    setErrorMsg('');
     try {
-      const res = await fetch('/api/auth/me');
-      if (!res.ok) {
-        router.push('/login');
-        return;
-      }
-      const data = await res.json();
-      const currentUser = data.user || data;
-      if (!currentUser || !currentUser.id) {
-        router.push('/login');
-        return;
-      }
-      setUser(currentUser);
-      await fetchSales();
-    } catch (err) {
-      console.error('Erro ao verificar autenticação:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const fetchSales = async () => {
-    try {
-      const res = await fetch('/api/vendas');
+      const res = await fetch('/api/vendas', force ? { cache: 'no-store' } : undefined);
       if (res.ok) {
         const data = await res.json();
-        if (Array.isArray(data)) {
-          setSales(data);
-        } else if (Array.isArray(data.sales)) {
-          setSales(data.sales);
-        }
+        if (Array.isArray(data)) setSales(data);
+        else if (Array.isArray(data.sales)) setSales(data.sales);
+      } else if (res.status !== 401) {
+        setErrorMsg('Não foi possível carregar o histórico de vendas.');
       }
     } catch (err) {
       console.error('Erro ao buscar vendas:', err);
+      setErrorMsg('Erro de conexão ao buscar vendas.');
     }
   };
 
-  const safeSales = Array.isArray(sales) ? sales : [];
+  useEffect(() => {
+    const checkAuth = async () => {
+      try {
+        const res = await fetch('/api/auth/me');
+        if (!res.ok) {
+          router.push('/login');
+          return;
+        }
+        const data = await res.json();
+        const currentUser = data.user || data;
+        if (!currentUser || !currentUser.id) {
+          router.push('/login');
+          return;
+        }
+        setUser(currentUser);
+        await fetchSales(false);
+      } catch (err) {
+        console.error('Erro ao verificar autenticação:', err);
+        setErrorMsg('Erro ao validar sessão.');
+      } finally {
+        setLoading(false);
+      }
+    };
+    void checkAuth();
+  }, [router]);
 
-  const filteredSales = safeSales.filter(s => {
+  const filteredSales = useMemo(() => {
+    const safeSales = Array.isArray(sales) ? sales : [];
     const term = search.toLowerCase();
-    const matchesSearch = (
-      (s.codigoVenda && s.codigoVenda.toLowerCase().includes(term)) ||
-      (s.usuarioNome && s.usuarioNome.toLowerCase().includes(term)) ||
-      (s.clienteNome && s.clienteNome.toLowerCase().includes(term))
-    );
-    const matchesForma = filtroForma === 'TODAS' || s.formaPagamento === filtroForma;
-    return matchesSearch && matchesForma;
-  });
-
-  if (loading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[#060b14] text-slate-300 font-bold">
-        <Zap className="h-6 w-6 text-[#f99b1c] animate-spin mr-2" />
-        <span>Carregando Histórico de Vendas...</span>
-      </div>
-    );
-  }
+    return safeSales.filter((s) => {
+      const matchesSearch =
+        (s.codigoVenda && s.codigoVenda.toLowerCase().includes(term)) ||
+        (s.usuarioNome && s.usuarioNome.toLowerCase().includes(term)) ||
+        (s.clienteNome && s.clienteNome.toLowerCase().includes(term));
+      const matchesForma = filtroForma === 'TODAS' || s.formaPagamento === filtroForma;
+      return matchesSearch && matchesForma;
+    });
+  }, [sales, search, filtroForma]);
 
   return (
-    <div className="min-h-screen bg-[#060b14] text-slate-100 flex flex-col font-sans">
-      <Navbar
-        sessionUser={user}
+    <>
+      <AppShell
+        title="Histórico de Vendas"
+        icon={<ShoppingBag className="h-[18px] w-[18px]" strokeWidth={1.75} />}
+        user={user}
         onOpenPOS={() => setIsPOSOpen(true)}
-      />
-
-      <div className="flex flex-1 flex-col md:flex-row">
-        <Sidebar user={user} activePath="/vendas" />
-
-        <main className="flex-1 p-4 md:p-8 space-y-6">
-          
-          {/* CABEÇALHO */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#1e3256] pb-6">
-            <div>
-              <h1 className="text-2xl font-black text-white tracking-tight flex items-center gap-2">
-                <ShoppingBag className="h-7 w-7 text-[#004b9a]" />
-                Histórico de Vendas Realizadas
-              </h1>
-              <p className="text-xs md:text-sm text-slate-400 mt-1">
-                Consulta detalhada de vendas, instaladores, pagamento e trocas de sucata.
-              </p>
-            </div>
-
-            <button
-              onClick={() => setIsPOSOpen(true)}
-              className="flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#004b9a] via-[#0262c7] to-[#004b9a] px-5 py-3 text-sm font-bold text-white shadow-lg hover:brightness-110 active:scale-95 transition-all"
-            >
-              <ShoppingBag className="h-4 w-4" />
-              <span>NOVA VENDA BALCÃO</span>
-            </button>
+      >
+        {/* Busca + Filtros em Pills */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="w-full sm:max-w-sm">
+            <Input
+              placeholder="Buscar por código, cliente ou vendedor..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              leftIcon={<Search className="h-4 w-4" strokeWidth={1.75} />}
+            />
           </div>
 
-          {/* BUSCA E FILTROS */}
-          <div className="flex flex-col md:flex-row items-center justify-between gap-3 bg-[#0a1120] p-4 rounded-2xl border border-[#1e3256] shadow-lg">
-            <div className="relative w-full md:w-80">
-              <Search className="absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Buscar por código #VND, funcionário ou cliente..."
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-                className="w-full rounded-xl border border-[#1e3256] bg-[#111d33] py-2.5 pl-10 pr-4 text-xs text-white placeholder-slate-500 focus:border-[#004b9a] focus:outline-none"
-              />
-            </div>
-
-            <div className="flex items-center gap-1.5 overflow-x-auto w-full md:w-auto">
-              <Filter className="h-4 w-4 text-slate-400 mr-1" />
-              {['TODAS', 'PIX', 'CREDITO', 'DEBITO', 'DINHEIRO'].map(forma => (
-                <button
-                  key={forma}
-                  onClick={() => setFiltroForma(forma)}
-                  className={`rounded-xl px-3.5 py-2 text-xs font-bold transition-all ${
-                    filtroForma === forma
-                      ? 'bg-[#004b9a] text-white shadow-md'
-                      : 'bg-[#111d33] text-slate-400 hover:text-white border border-[#1e3256]'
-                  }`}
-                >
-                  {forma}
-                </button>
-              ))}
-            </div>
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 -mx-1 px-1">
+            {['TODAS', 'PIX', 'CREDITO', 'DEBITO', 'DINHEIRO'].map((forma) => (
+              <Pill
+                key={forma}
+                active={filtroForma === forma}
+                onClick={() => setFiltroForma(forma)}
+              >
+                {forma === 'TODAS' ? 'Todas' : forma}
+              </Pill>
+            ))}
           </div>
+        </div>
 
-          {/* LISTA DE VENDAS */}
-          <div className="rounded-2xl border border-[#1e3256] bg-[#0a1120] p-4 space-y-3 shadow-xl">
-            {filteredSales.length === 0 ? (
-              <div className="p-12 text-center text-slate-400 text-xs">
-                Nenhuma venda encontrada com os filtros aplicados.
-              </div>
-            ) : (
-              filteredSales.map(sale => (
-                <div
-                  key={sale.id}
-                  onClick={() => setSelectedSale(sale)}
-                  className="flex flex-col md:flex-row md:items-center justify-between gap-4 rounded-xl border border-[#1e3256] bg-[#111d33]/80 p-4 transition-all hover:bg-[#111d33] cursor-pointer"
+        {errorMsg && (
+          <div className="flex items-center gap-2 rounded-[14px] border border-negative/30 bg-negative/10 px-4 py-3 text-xs text-negative">
+            <AlertCircle className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+            <span>{errorMsg}</span>
+          </div>
+        )}
+
+        {loading ? (
+          <div className="space-y-3">
+            <Skeleton className="h-12 w-full" />
+            <Skeleton className="h-14 w-full" />
+            <Skeleton className="h-14 w-full" />
+          </div>
+        ) : filteredSales.length === 0 ? (
+          <Card padding="lg" className="text-center space-y-2">
+            <p className="text-sm font-medium text-ink">Nenhuma venda encontrada</p>
+            <p className="text-xs text-ink-secondary">
+              As vendas registradas no PDV aparecerão aqui.
+            </p>
+          </Card>
+        ) : (
+          <>
+            <TableContainer className="hidden md:block">
+              <TableHead>
+                <tr>
+                  <Th>Código</Th>
+                  <Th>Data</Th>
+                  <Th>Cliente</Th>
+                  <Th>Vendedor</Th>
+                  <Th>Pagamento</Th>
+                  <Th>Comissão</Th>
+                  <Th className="text-right">Total</Th>
+                </tr>
+              </TableHead>
+              <TableBody>
+                {filteredSales.map((s) => (
+                  <TableRow key={s.id} onClick={() => setSelectedSale(s)}>
+                    <Td className="font-medium text-ink tabular-nums">{s.codigoVenda}</Td>
+                    <Td className="text-ink-secondary tabular-nums">
+                      {new Date(s.dataVenda).toLocaleString('pt-BR', {
+                        day: '2-digit',
+                        month: '2-digit',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </Td>
+                    <Td>{s.clienteNome || 'Cliente de Balcão'}</Td>
+                    <Td className="text-ink-secondary">{s.usuarioNome}</Td>
+                    <Td>
+                      <Badge variant="neutral">{s.formaPagamento}</Badge>
+                    </Td>
+                    <Td className="text-ink-secondary tabular-nums">
+                      {s.valorComissao && s.valorComissao > 0
+                        ? `R$ ${s.valorComissao.toFixed(2)}`
+                        : '—'}
+                    </Td>
+                    <Td className="text-right font-semibold text-ink-metric tabular-nums">
+                      R$ {(s.total || 0).toFixed(2)}
+                    </Td>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </TableContainer>
+
+            {/* Mobile / Tablet pequeno Cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 md:hidden">
+              {filteredSales.map((s) => (
+                <Card
+                  key={s.id}
+                  padding="sm"
+                  onClick={() => setSelectedSale(s)}
+                  className="cursor-pointer space-y-2.5"
                 >
-                  <div className="flex items-start gap-3">
-                    <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#004b9a]/20 border border-[#004b9a]/40 text-blue-400 font-bold flex-shrink-0">
-                      {sale.formaPagamento === 'PIX' && <QrCode className="h-6 w-6 text-emerald-400" />}
-                      {sale.formaPagamento === 'CREDITO' && <CreditCard className="h-6 w-6 text-blue-400" />}
-                      {sale.formaPagamento === 'DEBITO' && <CreditCard className="h-6 w-6 text-indigo-400" />}
-                      {sale.formaPagamento === 'DINHEIRO' && <Banknote className="h-6 w-6 text-amber-400" />}
-                    </div>
-
-                    <div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-extrabold text-white text-base">{sale.codigoVenda}</span>
-                        <span className="rounded bg-[#0a1120] px-2 py-0.5 text-[10px] font-bold text-emerald-400 border border-[#1e3256]">
-                          {sale.formaPagamento}
-                        </span>
-                        {(sale.valorComissao || 0) > 0 && (
-                          <span className="rounded bg-purple-950 px-2 py-0.5 text-[10px] font-bold text-purple-300 border border-purple-800 flex items-center gap-1">
-                            💰 Comissão ({sale.tipoComissao || 'Outro'}: R$ {sale.valorComissao?.toFixed(2)})
-                          </span>
-                        )}
-                        {(sale.valorInstalacao || 0) > 0 && (
-                          <span className="rounded bg-blue-950 px-2 py-0.5 text-[10px] font-bold text-blue-300 border border-blue-800 flex items-center gap-1">
-                            <Wrench className="h-3 w-3" /> + Instalação (R$ {sale.valorInstalacao.toFixed(2)})
-                          </span>
-                        )}
-                        {sale.valorTrocaSucata > 0 && (
-                          <span className="rounded bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-400 border border-amber-500/30 flex items-center gap-1">
-                            <Recycle className="h-3 w-3" /> com Troca
-                          </span>
-                        )}
-                      </div>
-
-                      <p className="text-xs text-slate-400 mt-1 flex items-center gap-2 flex-wrap">
-                        <span className="flex items-center gap-1 font-semibold text-white">
-                          <User className="h-3.5 w-3.5 text-blue-400" />
-                          Vendedor: {sale.usuarioNome}
-                        </span>
-                        <span>•</span>
-                        <span>Cliente: {sale.clienteNome || 'Balcão'}</span>
-                      </p>
-
-                      {Array.isArray(sale.itens) && (
-                        <div className="mt-2 flex flex-wrap gap-1">
-                          {sale.itens.map(item => (
-                            <span key={item.id} className="rounded bg-[#0a1120] px-2 py-0.5 text-[11px] text-slate-300 border border-[#1e3256]">
-                              {item.quantidade}x {item.produtoNome} (R$ {item.precoUnitario.toFixed(2)})
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-ink tabular-nums">
+                      {s.codigoVenda}
+                    </span>
+                    <Badge variant="neutral">{s.formaPagamento}</Badge>
                   </div>
-
-                  <div className="text-right border-t md:border-t-0 border-[#1e3256] pt-2 md:pt-0">
-                    <span className="text-[10px] text-slate-400 block font-semibold uppercase">Total da Venda</span>
-                    <div className="text-xl font-black text-emerald-400">
-                      R$ {sale.total.toFixed(2)}
-                    </div>
-                    {sale.valorTrocaSucata > 0 && (
-                      <span className="text-[11px] text-amber-400 font-semibold block">
-                        Troca Bateria: -R$ {sale.valorTrocaSucata.toFixed(2)}
-                      </span>
-                    )}
-                    <span className="text-[10px] text-slate-500 flex items-center justify-end gap-1 mt-0.5">
-                      <Calendar className="h-3 w-3" />
-                      {new Date(sale.dataVenda).toLocaleString('pt-BR')}
+                  <div>
+                    <p className="text-sm font-medium text-ink">
+                      {s.clienteNome || 'Cliente de Balcão'}
+                    </p>
+                    <p className="text-xs text-ink-secondary">
+                      {s.usuarioNome} · {new Date(s.dataVenda).toLocaleString('pt-BR')}
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-between pt-2 border-t border-line">
+                    <span className="text-xs text-ink-secondary">
+                      {s.itens?.length || 0} item(ns)
+                    </span>
+                    <span className="text-base font-semibold text-ink-metric tabular-nums">
+                      R$ {(s.total || 0).toFixed(2)}
                     </span>
                   </div>
-                </div>
-              ))
-            )}
-          </div>
+                </Card>
+              ))}
+            </div>
+          </>
+        )}
+      </AppShell>
 
-        </main>
-      </div>
-
-      {/* MODAL DETALHES DA VENDA */}
+      {/* Modal de Detalhes da Venda */}
       {selectedSale && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-lg rounded-2xl border border-[#1e3256] bg-[#0a1120] p-6 text-white space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#1e3256] pb-3">
-              <h3 className="font-extrabold text-lg">Comprovante {selectedSale.codigoVenda}</h3>
-              <button onClick={() => setSelectedSale(null)} className="text-slate-400 hover:text-white">✕</button>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]">
+          <div className="w-full max-w-lg rounded-[20px] border border-line bg-card p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-line pb-3">
+              <div>
+                <h2 className="text-base font-semibold text-ink">
+                  Detalhes da Venda {selectedSale.codigoVenda}
+                </h2>
+                <p className="text-xs text-ink-secondary">
+                  {new Date(selectedSale.dataVenda).toLocaleString('pt-BR')}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedSale(null)}
+                className="flex h-8 w-8 items-center justify-center rounded-[10px] text-ink-secondary hover:bg-subtle hover:text-ink cursor-pointer"
+              >
+                <X className="h-4 w-4" strokeWidth={1.75} />
+              </button>
             </div>
 
-            <div className="space-y-2 text-xs">
-              <p><strong>Vendedor / Colaborador:</strong> {selectedSale.usuarioNome}</p>
-              <p><strong>Cliente:</strong> {selectedSale.clienteNome} {selectedSale.clienteContato && `(${selectedSale.clienteContato})`}</p>
-              <p><strong>Forma de Pagamento:</strong> {selectedSale.formaPagamento}</p>
-              <p><strong>Data/Hora:</strong> {new Date(selectedSale.dataVenda).toLocaleString('pt-BR')}</p>
-              {(selectedSale.valorComissao || 0) > 0 && (
-                <p className="text-purple-300 font-bold bg-purple-950/60 p-2 rounded border border-purple-800">
-                  💰 Comissão do Funcionário: R$ {selectedSale.valorComissao?.toFixed(2)} ({selectedSale.tipoComissao || 'Outro'})
-                  <span className="block text-[10px] text-slate-400 font-normal mt-0.5">* Apenas informativa (não afeta o total cobrado do cliente)</span>
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div>
+                <p className="text-ink-secondary">Cliente</p>
+                <p className="font-medium text-ink">
+                  {selectedSale.clienteNome || 'Cliente de Balcão'}
                 </p>
-              )}
-              
-              <div className="border-t border-[#1e3256] pt-2">
-                <strong className="block mb-1">Itens Vendidos:</strong>
-                {Array.isArray(selectedSale.itens) && selectedSale.itens.map(item => (
-                  <div key={item.id} className="flex justify-between py-1 border-b border-[#1e3256]/50">
-                    <span>{item.quantidade}x {item.produtoNome}</span>
-                    <span className="font-bold">R$ {item.subtotal.toFixed(2)}</span>
+              </div>
+              <div>
+                <p className="text-ink-secondary">Vendedor</p>
+                <p className="font-medium text-ink">{selectedSale.usuarioNome}</p>
+              </div>
+              <div>
+                <p className="text-ink-secondary">Pagamento</p>
+                <Badge variant="neutral" className="mt-1">
+                  {selectedSale.formaPagamento}
+                </Badge>
+              </div>
+              <div>
+                <p className="text-ink-secondary">Comissão</p>
+                <p className="font-medium text-ink">
+                  {selectedSale.valorComissao && selectedSale.valorComissao > 0
+                    ? `R$ ${selectedSale.valorComissao.toFixed(2)} (${selectedSale.tipoComissao || 'Comissão'})`
+                    : 'Nenhuma'}
+                </p>
+              </div>
+            </div>
+
+            <div className="border-t border-line pt-3 space-y-2">
+              <p className="text-xs font-semibold text-ink">Itens vendidos</p>
+              <div className="divide-y divide-line rounded-[12px] border border-line">
+                {(selectedSale.itens || []).map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between px-3 py-2 text-xs"
+                  >
+                    <span className="text-ink">
+                      {item.quantidade}x {item.produtoNome}
+                    </span>
+                    <span className="font-medium text-ink-metric tabular-nums">
+                      R$ {(item.subtotal || 0).toFixed(2)}
+                    </span>
                   </div>
                 ))}
               </div>
-
-              <div className="pt-2 text-right space-y-1">
-                <p>Subtotal Baterias: R$ {selectedSale.subtotal.toFixed(2)}</p>
-                {(selectedSale.valorInstalacao || 0) > 0 && (
-                  <p className="text-blue-400">+ Taxa de Instalação: R$ {selectedSale.valorInstalacao.toFixed(2)}</p>
-                )}
-                {selectedSale.valorTrocaSucata > 0 && (
-                  <p className="text-amber-400">Abatimento Troca Bateria: -R$ {selectedSale.valorTrocaSucata.toFixed(2)}</p>
-                )}
-                {selectedSale.desconto > 0 && (
-                  <p className="text-slate-400">Desconto Extra: -R$ {selectedSale.desconto.toFixed(2)}</p>
-                )}
-                <p className="text-base font-black text-emerald-400 pt-1">Total PAGO: R$ {selectedSale.total.toFixed(2)}</p>
-              </div>
             </div>
 
-            <button
-              onClick={() => setSelectedSale(null)}
-              className="w-full rounded-xl bg-[#004b9a] py-2.5 text-xs font-bold text-white hover:bg-[#0262c7]"
-            >
-              FECHAR COMPROVANTE
-            </button>
+            <div className="flex items-center justify-between border-t border-line pt-3 text-sm">
+              <span className="font-medium text-ink-secondary">Total pago</span>
+              <span className="text-lg font-semibold text-ink-metric tabular-nums">
+                R$ {(selectedSale.total || 0).toFixed(2)}
+              </span>
+            </div>
+
+            <div className="flex justify-end">
+              <Button variant="secondary" size="sm" onClick={() => setSelectedSale(null)}>
+                Fechar
+              </Button>
+            </div>
           </div>
         </div>
       )}
@@ -309,8 +309,8 @@ export default function VendasPage() {
         isOpen={isPOSOpen}
         onClose={() => setIsPOSOpen(false)}
         usuario={user}
-        onSaleCompleted={fetchSales}
+        onSaleSuccess={() => void fetchSales(true)}
       />
-    </div>
+    </>
   );
 }
