@@ -24,7 +24,7 @@ import {
   UserCheck
 } from 'lucide-react';
 import POSModal from './POSModal';
-import { Product } from '@/lib/db';
+import { useProducts } from './ProductsContext';
 
 interface NavbarProps {
   user?: any;
@@ -42,39 +42,10 @@ export default function Navbar({ user, sessionUser, onPOSOpen, onOpenPOS, onLogo
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isPOSOpen, setIsPOSOpen] = useState(false);
-  const [criticalProducts, setCriticalProducts] = useState<Product[]>([]);
+  const { criticalProducts } = useProducts();
   const [installPrompt, setInstallPrompt] = useState<any>(null);
   const [showPwaModal, setShowPwaModal] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
-
-  const checkCriticalStock = async () => {
-    try {
-      const res = await fetch('/api/produtos');
-      if (res.ok) {
-        const prods = await res.json();
-        const list = Array.isArray(prods) ? prods : (prods.products || []);
-        if (Array.isArray(list)) {
-          const critical = list.filter((p: any) => p.estoque === 1);
-          setCriticalProducts(critical);
-        }
-      }
-    } catch (err) {}
-  };
-
-  useEffect(() => {
-    checkCriticalStock();
-    const interval = setInterval(checkCriticalStock, 3000);
-
-    const handleFocus = () => checkCriticalStock();
-    window.addEventListener('focus', handleFocus);
-    window.addEventListener('visibilitychange', handleFocus);
-
-    return () => {
-      clearInterval(interval);
-      window.removeEventListener('focus', handleFocus);
-      window.removeEventListener('visibilitychange', handleFocus);
-    };
-  }, []);
 
   useEffect(() => {
     const handleBeforeInstall = (e: any) => {
@@ -401,7 +372,6 @@ export default function Navbar({ user, sessionUser, onPOSOpen, onOpenPOS, onLogo
         user={currentUser}
         onSaleSuccess={() => {
           setIsPOSOpen(false);
-          window.location.reload();
         }}
       />
     </>

@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Navbar from '@/components/Navbar';
 import Sidebar from '@/components/Sidebar';
 import POSModal from '@/components/POSModal';
-import { Product, Sale } from '@/lib/db';
+import { useProducts } from '@/components/ProductsContext';
+import { Sale } from '@/lib/db';
 import { 
   DollarSign, 
   Battery, 
@@ -20,34 +21,39 @@ import {
   CreditCard,
   Banknote,
   TrendingUp,
-  FileSpreadsheet
+  FileSpreadsheet,
+  RefreshCw
 } from 'lucide-react';
+
+const STALE_AFTER_MS = 5 * 60 * 1000; // 5 minutos
 
 export default function DashboardPage() {
   const [sessionUser, setSessionUser] = useState<any>(null);
-  const [products, setProducts] = useState<Product[]>([]);
+  const { products, refreshing: productsRefreshing, refresh: refreshProducts } = useProducts();
   const [sales, setSales] = useState<Sale[]>([]);
   const [loading, setLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [isPOSOpen, setIsPOSOpen] = useState(false);
   const [periodoFilter, setPeriodoFilter] = useState<'HOJE' | '7DIAS' | 'MES' | 'TODOS'>('TODOS');
+  const lastFetchedRef = useRef<number | null>(null);
 
-  const fetchDashboardData = async () => {
+  const fetchDashboardData = useCallback(async (force = false, skipProducts = false) => {
+    if (force) setIsRefreshing(true);
     try {
-      const [resMe, resProds, resSales] = await Promise.all([
-        fetch('/api/auth/me'),
-        fetch('/api/produtos'),
-        fetch('/api/vendas')
-      ]);
+      const fetchOpts: RequestInit | undefined = force ? { cache: 'no-store' } : undefined;
+      const requests: Promise<any>[] = [
+        fetch('/api/auth/me', fetchOpts),
+        fetch('/api/vendas', fetchOpts),
+      ];
+      if (force && !skipProducts) {
+        requests.push(refreshProducts(true));
+      }
+
+      const [resMe, resSales] = await Promise.all(requests);
 
       if (resMe.ok) {
         const dataMe = await resMe.json();
         setSessionUser(dataMe.user || dataMe);
-      }
-      
-      if (resProds.ok) {
-        const dataProds = await resProds.json();
-        if (Array.isArray(dataProds)) setProducts(dataProds);
-        else if (Array.isArray(dataProds.products)) setProducts(dataProds.products);
       }
       
       if (resSales.ok) {
@@ -55,27 +61,32 @@ export default function DashboardPage() {
         if (Array.isArray(dataSales)) setSales(dataSales);
         else if (Array.isArray(dataSales.sales)) setSales(dataSales.sales);
       }
+
+      lastFetchedRef.current = Date.now();
     } catch (err) {
       console.error('Erro ao carregar dados do dashboard:', err);
     } finally {
       setLoading(false);
+      setIsRefreshing(false);
     }
-  };
+  }, [refreshProducts]);
 
   useEffect(() => {
-    fetchDashboardData();
-    const interval = setInterval(fetchDashboardData, 3000);
+    void fetchDashboardData(false);
 
-    const handleFocus = () => fetchDashboardData();
-    window.addEventListener('focus', handleFocus);
-    window.addEventListener('visibilitychange', handleFocus);
-
-    return () => {
-      clearInterval(interval);
-      window.removeEventListener('focus', handleFocus);
-      window.removeEventListener('visibilitychange', handleFocus);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') return;
+      const last = lastFetchedRef.current;
+      if (last === null || Date.now() - last > STALE_AFTER_MS) {
+        void fetchDashboardData(true);
+      }
     };
-  }, []);
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [fetchDashboardData]);
 
   const isAdmin = sessionUser?.role === 'ADMIN';
 
@@ -248,6 +259,15 @@ export default function DashboardPage() {
             </div>
 
             <div className="flex items-center gap-2 w-full md:w-auto">
+              <button
+                onClick={() => void fetchDashboardData(true)}
+                disabled={isRefreshing || productsRefreshing}
+                title="Atualizar dados agora"
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-[#1e3256] bg-[#111d33] px-3.5 py-3.5 text-xs font-bold text-slate-300 hover:text-white hover:border-[#2e4a7d] disabled:opacity-60 transition-all"
+              >
+                <RefreshCw className={`h-4 w-4 ${isRefreshing || productsRefreshing ? 'animate-spin text-[#4491e0]' : ''}`} />
+                <span className="hidden sm:inline">Atualizar</span>
+              </button>
               <button
                 onClick={() => setIsPOSOpen(true)}
                 className="flex-1 md:flex-none flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#004b9a] via-[#0262c7] to-[#004b9a] px-5 py-3.5 text-sm font-extrabold text-white shadow-xl shadow-[#004b9a]/40 hover:brightness-110 active:scale-95 transition-all"
@@ -578,7 +598,7 @@ export default function DashboardPage() {
         isOpen={isPOSOpen}
         onClose={() => setIsPOSOpen(false)}
         usuario={sessionUser}
-        onSaleSuccess={fetchDashboardData}
+        onSaleSuccess={() => void fetchDashboardData(true, true)}
       />
     </div>
   );

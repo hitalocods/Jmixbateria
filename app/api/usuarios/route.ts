@@ -21,7 +21,11 @@ export async function GET(req: Request) {
       createdAt: u.createdAt
     }));
 
-    return NextResponse.json(safeUsers);
+    return NextResponse.json(safeUsers, {
+      headers: {
+        'Cache-Control': 'private, max-age=30, stale-while-revalidate=60',
+      },
+    });
   } catch (error: any) {
     return NextResponse.json({ error: error.message || 'Erro ao buscar usuários' }, { status: 500 });
   }

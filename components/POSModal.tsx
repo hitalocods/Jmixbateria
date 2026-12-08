@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, ShoppingCart, Search, Plus, Minus, Trash2, AlertCircle, Wrench, Battery, Check } from 'lucide-react';
 import { Product, FormaPagamento } from '@/lib/db';
+import { useProducts } from './ProductsContext';
 
 interface CartItem {
   product: Product;
@@ -21,7 +22,7 @@ interface POSModalProps {
 export default function POSModal({ isOpen, onClose, user, usuario, onSaleSuccess, onSaleCompleted }: POSModalProps) {
   const sessionUser = usuario || user;
   const [searchTerm, setSearchTerm] = useState('');
-  const [products, setProducts] = useState<Product[]>([]);
+  const { products, loading: loadingProducts, refresh: refreshProducts } = useProducts();
   const [cart, setCart] = useState<CartItem[]>([]);
   const [activeTabMobile, setActiveTabMobile] = useState<'catalogo' | 'carrinho'>('catalogo');
 
@@ -35,13 +36,14 @@ export default function POSModal({ isOpen, onClose, user, usuario, onSaleSuccess
   const [tipoComissao, setTipoComissao] = useState<string>('');
   const [observacao, setObservacao] = useState('');
 
-  const [loadingProducts, setLoadingProducts] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
     if (isOpen) {
-      fetchProducts();
+      if (products.length === 0) {
+        void refreshProducts(false);
+      }
       setCart([]);
       setActiveTabMobile('catalogo');
       setClienteNome('');
@@ -55,23 +57,7 @@ export default function POSModal({ isOpen, onClose, user, usuario, onSaleSuccess
       setObservacao('');
       setErrorMsg('');
     }
-  }, [isOpen]);
-
-  const fetchProducts = async () => {
-    setLoadingProducts(true);
-    try {
-      const res = await fetch('/api/produtos');
-      if (res.ok) {
-        const data = await res.json();
-        const list = Array.isArray(data) ? data : (data.products || []);
-        setProducts(list);
-      }
-    } catch (err) {
-      console.error('Erro ao carregar produtos:', err);
-    } finally {
-      setLoadingProducts(false);
-    }
-  };
+  }, [isOpen, products.length, refreshProducts]);
 
   const safeProducts = Array.isArray(products) ? products : [];
 
@@ -163,6 +149,7 @@ export default function POSModal({ isOpen, onClose, user, usuario, onSaleSuccess
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Erro ao registrar venda');
 
+      await refreshProducts(true);
       if (onSaleCompleted) await onSaleCompleted();
       if (onSaleSuccess) onSaleSuccess();
       onClose();

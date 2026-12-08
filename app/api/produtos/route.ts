@@ -7,7 +7,11 @@ export async function GET(req: Request) {
   const tipo = searchParams.get('tipo') as TipoProduto | null;
 
   const products = await db.getProducts(tipo || undefined);
-  return NextResponse.json(products);
+  return NextResponse.json(products, {
+    headers: {
+      'Cache-Control': 'private, max-age=30, stale-while-revalidate=60',
+    },
+  });
 }
 
 export async function POST(req: Request) {

@@ -6,6 +6,7 @@ import Navbar from '@/components/Navbar';
 import Sidebar from '@/components/Sidebar';
 import ProductModal from '@/components/ProductModal';
 import POSModal from '@/components/POSModal';
+import { useProducts } from '@/components/ProductsContext';
 import { SessionUser } from '@/lib/auth';
 import { Product } from '@/lib/db';
 import {
@@ -25,7 +26,8 @@ export default function SemiNovasPage() {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const [products, setProducts] = useState<Product[]>([]);
+  const { products: allProducts, refresh: refreshProducts } = useProducts();
+  const products = Array.isArray(allProducts) ? allProducts.filter(p => p.tipo === 'SEMI_NOVA') : [];
   const [search, setSearch] = useState('');
 
   const [isProductModalOpen, setIsProductModalOpen] = useState(false);
@@ -45,7 +47,6 @@ export default function SemiNovasPage() {
         return;
       }
       setUser(data.user);
-      await fetchProducts();
     } catch (err) {
       router.push('/login');
     } finally {
@@ -54,13 +55,7 @@ export default function SemiNovasPage() {
   };
 
   const fetchProducts = async () => {
-    try {
-      const res = await fetch('/api/produtos?tipo=SEMI_NOVA');
-      const data = await res.json();
-      setProducts(data.products || []);
-    } catch (err) {
-      console.error('Erro ao buscar semi-novas:', err);
-    }
+    await refreshProducts(true);
   };
 
   const handleDelete = async (id: string, marca: string) => {
@@ -268,7 +263,6 @@ export default function SemiNovasPage() {
         isOpen={isPOSOpen}
         onClose={() => setIsPOSOpen(false)}
         user={user}
-        onSaleCompleted={fetchProducts}
       />
     </div>
   );

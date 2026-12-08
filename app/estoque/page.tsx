@@ -5,6 +5,7 @@ import Navbar from '@/components/Navbar';
 import Sidebar from '@/components/Sidebar';
 import ProductModal from '@/components/ProductModal';
 import POSModal from '@/components/POSModal';
+import { useProducts } from '@/components/ProductsContext';
 import { Product } from '@/lib/db';
 import { 
   Battery, 
@@ -19,7 +20,7 @@ import {
 
 export default function EstoquePage() {
   const [sessionUser, setSessionUser] = useState<any>(null);
-  const [products, setProducts] = useState<Product[]>([]);
+  const { products: allProducts, loading: productsLoading, refresh: refreshProducts } = useProducts();
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [brandFilter, setBrandFilter] = useState('TODAS');
@@ -29,24 +30,12 @@ export default function EstoquePage() {
 
   const [isPOSOpen, setIsPOSOpen] = useState(false);
 
-  const fetchData = async () => {
+  const fetchData = async (forceRefresh = false) => {
     try {
-      const [resMe, resProds] = await Promise.all([
-        fetch('/api/auth/me'),
-        fetch('/api/produtos')
-      ]);
-
+      const requests: Promise<any>[] = [fetch('/api/auth/me')];
+      if (forceRefresh) requests.push(refreshProducts(true));
+      const [resMe] = await Promise.all(requests);
       if (resMe.ok) setSessionUser(await resMe.json());
-      if (resProds.ok) {
-        const dataProds = await resProds.json();
-        let list: Product[] = [];
-        if (Array.isArray(dataProds)) {
-          list = dataProds;
-        } else if (Array.isArray(dataProds.products)) {
-          list = dataProds.products;
-        }
-        setProducts(list.filter(p => p.tipo === 'NOVA'));
-      }
     } catch (err) {
       console.error('Erro ao buscar baterias:', err);
     } finally {
@@ -55,10 +44,10 @@ export default function EstoquePage() {
   };
 
   useEffect(() => {
-    fetchData();
+    void fetchData(false);
   }, []);
 
-  const safeProducts = Array.isArray(products) ? products : [];
+  const safeProducts = Array.isArray(allProducts) ? allProducts.filter(p => p.tipo === 'NOVA') : [];
   const isAdmin = sessionUser?.role === 'ADMIN';
 
   const marcasDisponiveis = ['TODAS', ...Array.from(new Set(safeProducts.map(p => p.marca ? p.marca.toUpperCase() : '')))].filter(Boolean);
@@ -79,7 +68,7 @@ export default function EstoquePage() {
     try {
       const res = await fetch(`/api/produtos/${id}`, { method: 'DELETE' });
       if (res.ok) {
-        fetchData();
+        await refreshProducts(true);
       }
     } catch (err) {
       console.error('Erro ao excluir:', err);
@@ -311,14 +300,13 @@ export default function EstoquePage() {
         onClose={() => setIsProductModalOpen(false)}
         productToEdit={productToEdit}
         defaultTipo="NOVA"
-        onSaved={fetchData}
+        onSaved={() => void refreshProducts(true)}
       />
 
       <POSModal
         isOpen={isPOSOpen}
         onClose={() => setIsPOSOpen(false)}
         usuario={sessionUser}
-        onSaleSuccess={fetchData}
       />
     </div>
   );

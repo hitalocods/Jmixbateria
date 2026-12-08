@@ -21,11 +21,12 @@ export default function UsuariosPage() {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
 
-  const fetchSessionAndUsers = async () => {
+  const fetchSessionAndUsers = async (force = false) => {
     try {
+      const fetchOpts: RequestInit | undefined = force ? { cache: 'no-store' } : undefined;
       const [resMe, resUsers] = await Promise.all([
-        fetch('/api/auth/me'),
-        fetch('/api/usuarios')
+        fetch('/api/auth/me', fetchOpts),
+        fetch('/api/usuarios', fetchOpts)
       ]);
 
       if (resMe.ok) {
@@ -75,7 +76,7 @@ export default function UsuariosPage() {
       if (!res.ok) throw new Error(data.error || 'Erro ao excluir funcionário');
 
       setUserToDelete(null);
-      await fetchSessionAndUsers();
+      await fetchSessionAndUsers(true);
     } catch (err: any) {
       setDeleteError(err.message || 'Erro ao excluir.');
     } finally {
@@ -303,7 +304,7 @@ export default function UsuariosPage() {
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         userToEdit={userToEdit}
-        onSaved={fetchSessionAndUsers}
+        onSaved={() => void fetchSessionAndUsers(true)}
       />
 
       {/* Modal de Confirmação de Exclusão */}

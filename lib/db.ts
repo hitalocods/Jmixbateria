@@ -87,8 +87,56 @@ export interface AuditLog {
 
 const DB_FILE = path.join(process.cwd(), 'data_store.json');
 
-const dbUrl = process.env.POSTGRES_URL || process.env.DATABASE_URL || "postgresql://neondb_owner:npg_T8YVQ2RhCASz@ep-misty-water-avtveiy9-pooler.c-11.us-east-1.aws.neon.tech/neondb?channel_binding=require&sslmode=require";
-const sql = neon(dbUrl);
+let cachedSql: ReturnType<typeof neon> | null = null;
+
+function getSql() {
+  if (cachedSql) return cachedSql;
+  const dbUrl = process.env.POSTGRES_URL || process.env.DATABASE_URL;
+  if (!dbUrl) {
+    throw new Error(
+      'Conexão com o banco não configurada: defina a variável de ambiente POSTGRES_URL ou DATABASE_URL.'
+    );
+  }
+  cachedSql = neon(dbUrl);
+  return cachedSql;
+}
+
+function mapProductRow(r: any): Product {
+  return {
+    id: r.id,
+    codigoSKU: r.sku,
+    tipo: r.tipo,
+    marca: r.marca,
+    modelo: r.modelo,
+    amperagem: Number(r.amperagem),
+    voltagem: r.voltagem,
+    cca: Number(r.cca),
+    polo: r.polo,
+    aplicacao: r.aplicacao,
+    tecnologia: r.tecnologia,
+    saudePct: Number(r.saude_pct),
+    garantiaMeses: Number(r.garantia_meses),
+    precoCusto: Number(r.preco_custo),
+    precoVenda: Number(r.preco_venda),
+    estoque: Number(r.estoque),
+    estoqueMinimo: Number(r.estoque_minimo),
+    descricao: r.descricao || '',
+    createdAt: r.created_at
+  };
+}
+
+function mapUserRow(r: any): User {
+  return {
+    id: r.id,
+    nome: r.nome,
+    email: r.email,
+    matricula: r.matricula,
+    senhaHash: r.senha_hash,
+    role: r.role as Role,
+    ativo: r.ativo,
+    createdAt: r.created_at
+  };
+}
 
 // CATÁLOGO REAL DA JMIX BATERIAS
 const catalogRealRaw = [
@@ -238,9 +286,9 @@ const semiNovasExemplo: Product[] = [
   }
 ];
 
-const allProducts = [...parsedProducts, ...semiNovasExemplo];
+export const allProducts = [...parsedProducts, ...semiNovasExemplo];
 
-const defaultUsers: User[] = [
+export const defaultUsers: User[] = [
   {
     id: 'usr-admin-1',
     nome: 'Gerente JMix',
@@ -315,82 +363,6 @@ const defaultAuditLogs: AuditLog[] = [
   }
 ];
 
-// CRIAÇÃO E POVOAMENTO AUTOMÁTICO DO BANCO NEON POSTGRES NA VERCEL
-let isNeonInitialized = false;
-
-async function initNeonTables() {
-  if (isNeonInitialized) return;
-  try {
-    // Criar tabela de produtos
-    await sql`
-      CREATE TABLE IF NOT EXISTS products (
-        id VARCHAR(255) PRIMARY KEY,
-        sku VARCHAR(255),
-        tipo VARCHAR(50),
-        marca VARCHAR(255),
-        modelo VARCHAR(255),
-        amperagem NUMERIC,
-        voltagem VARCHAR(50),
-        cca NUMERIC,
-        polo VARCHAR(50),
-        aplicacao VARCHAR(100),
-        tecnologia VARCHAR(50),
-        saude_pct NUMERIC,
-        garantia_meses NUMERIC,
-        preco_custo NUMERIC,
-        preco_venda NUMERIC,
-        estoque NUMERIC,
-        estoque_minimo NUMERIC,
-        descricao TEXT,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-      );
-    `;
-
-    // Criar tabela de usuários
-    await sql`
-      CREATE TABLE IF NOT EXISTS users (
-        id VARCHAR(255) PRIMARY KEY,
-        nome VARCHAR(255),
-        email VARCHAR(255) UNIQUE,
-        matricula VARCHAR(255),
-        senha_hash VARCHAR(255),
-        role VARCHAR(50),
-        ativo BOOLEAN DEFAULT TRUE,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-      );
-    `;
-
-    // Seeder de usuários padrão no Neon
-    const userCount = await sql`SELECT COUNT(*) as count FROM users`;
-    if (userCount && Number(userCount[0].count) === 0) {
-      for (const u of defaultUsers) {
-        await sql`
-          INSERT INTO users (id, nome, email, matricula, senha_hash, role, ativo, created_at)
-          VALUES (${u.id}, ${u.nome}, ${u.email}, ${u.matricula}, ${u.senhaHash}, ${u.role}, ${u.ativo}, ${u.createdAt})
-          ON CONFLICT (id) DO NOTHING;
-        `;
-      }
-    }
-
-    const countRes = await sql`SELECT COUNT(*) as count FROM products`;
-    if (countRes && Number(countRes[0].count) === 0) {
-      console.log('Populando tabela products do Neon DB com os 70+ produtos...');
-      for (const p of allProducts) {
-        await sql`
-          INSERT INTO products (
-            id, sku, tipo, marca, modelo, amperagem, voltagem, cca, polo, aplicacao, tecnologia, saude_pct, garantia_meses, preco_custo, preco_venda, estoque, estoque_minimo, descricao, created_at
-          ) VALUES (
-            ${p.id}, ${p.codigoSKU || ''}, ${p.tipo}, ${p.marca}, ${p.modelo}, ${p.amperagem}, ${p.voltagem}, ${p.cca}, ${p.polo}, ${p.aplicacao}, ${p.tecnologia}, ${p.saudePct}, ${p.garantiaMeses}, ${p.precoCusto}, ${p.precoVenda}, ${p.estoque}, ${p.estoqueMinimo}, ${p.descricao}, ${p.createdAt}
-          ) ON CONFLICT (id) DO NOTHING;
-        `;
-      }
-    }
-    isNeonInitialized = true;
-  } catch (err) {
-    console.error('Inicialização do Neon DB:', err);
-  }
-}
-
 function loadLocalData() {
   try {
     if (fs.existsSync(DB_FILE)) {
@@ -438,33 +410,22 @@ function saveLocalData(data: any) {
 export const db = {
   // PRODUTOS
   async getProducts(tipo?: TipoProduto): Promise<Product[]> {
+    const sql = getSql();
     try {
-      await initNeonTables();
-      const res = await sql`SELECT * FROM products ORDER BY created_at DESC`;
-      if (res && res.length > 0) {
-        const prods: Product[] = res.map((r: any) => ({
-          id: r.id,
-          codigoSKU: r.sku,
-          tipo: r.tipo,
-          marca: r.marca,
-          modelo: r.modelo,
-          amperagem: Number(r.amperagem),
-          voltagem: r.voltagem,
-          cca: Number(r.cca),
-          polo: r.polo,
-          aplicacao: r.aplicacao,
-          tecnologia: r.tecnologia,
-          saudePct: Number(r.saude_pct),
-          garantiaMeses: Number(r.garantia_meses),
-          precoCusto: Number(r.preco_custo),
-          precoVenda: Number(r.preco_venda),
-          estoque: Number(r.estoque),
-          estoqueMinimo: Number(r.estoque_minimo),
-          descricao: r.descricao || '',
-          createdAt: r.created_at
-        }));
-        if (!tipo) return prods;
-        return prods.filter((p: Product) => p.tipo === tipo);
+      const res = tipo
+        ? await sql`
+            SELECT id, sku, tipo, marca, modelo, amperagem, voltagem, cca, polo, aplicacao, tecnologia, saude_pct, garantia_meses, preco_custo, preco_venda, estoque, estoque_minimo, descricao, created_at
+            FROM products
+            WHERE tipo = ${tipo}
+            ORDER BY created_at DESC
+          `
+        : await sql`
+            SELECT id, sku, tipo, marca, modelo, amperagem, voltagem, cca, polo, aplicacao, tecnologia, saude_pct, garantia_meses, preco_custo, preco_venda, estoque, estoque_minimo, descricao, created_at
+            FROM products
+            ORDER BY created_at DESC
+          `;
+      if (Array.isArray(res) && res.length > 0) {
+        return res.map(mapProductRow);
       }
     } catch (err) {}
 
@@ -474,11 +435,26 @@ export const db = {
   },
 
   async getProductById(id: string): Promise<Product | null> {
-    const prods = await this.getProducts();
-    return prods.find((p: Product) => p.id === id) || null;
+    const sql = getSql();
+    try {
+      const res = await sql`
+        SELECT id, sku, tipo, marca, modelo, amperagem, voltagem, cca, polo, aplicacao, tecnologia, saude_pct, garantia_meses, preco_custo, preco_venda, estoque, estoque_minimo, descricao, created_at
+        FROM products
+        WHERE id = ${id}
+        LIMIT 1
+      `;
+      if (Array.isArray(res) && res.length > 0) {
+        return mapProductRow(res[0]);
+      }
+      return null;
+    } catch (err) {}
+
+    const data = loadLocalData();
+    return data.products.find((p: Product) => p.id === id) || null;
   },
 
   async saveProduct(product: Omit<Product, 'id' | 'createdAt'>): Promise<Product> {
+    const sql = getSql();
     const newProduct: Product = {
       ...product,
       id: 'prod-' + Date.now(),
@@ -486,7 +462,6 @@ export const db = {
     };
 
     try {
-      await initNeonTables();
       await sql`
         INSERT INTO products (
           id, sku, tipo, marca, modelo, amperagem, voltagem, cca, polo, aplicacao, tecnologia, saude_pct, garantia_meses, preco_custo, preco_venda, estoque, estoque_minimo, descricao, created_at
@@ -503,6 +478,7 @@ export const db = {
   },
 
   async updateProduct(id: string, product: Partial<Product>): Promise<Product | null> {
+    const sql = getSql();
     const data = loadLocalData();
     const idx = data.products.findIndex((p: Product) => p.id === id);
     if (idx !== -1) {
@@ -523,6 +499,7 @@ export const db = {
   },
 
   async deleteProduct(id: string): Promise<boolean> {
+    const sql = getSql();
     try {
       await sql`DELETE FROM products WHERE id = ${id}`;
     } catch (err) {}
@@ -557,10 +534,12 @@ export const db = {
     observacao?: string;
     itens: { produtoId: string; quantidade: number }[];
   }): Promise<Sale> {
+    const sql = getSql();
     const data = loadLocalData();
 
     let subtotal = 0;
     const saleItems: SaleItem[] = [];
+    const stockUpdates: { id: string; estoque: number }[] = [];
 
     for (const item of salePayload.itens) {
       const prodIdx = data.products.findIndex((p: Product) => p.id === item.produtoId);
@@ -574,10 +553,7 @@ export const db = {
       }
 
       data.products[prodIdx].estoque -= item.quantidade;
-      
-      try {
-        await sql`UPDATE products SET estoque = ${data.products[prodIdx].estoque} WHERE id = ${product.id}`;
-      } catch (err) {}
+      stockUpdates.push({ id: product.id, estoque: data.products[prodIdx].estoque });
 
       const itemSubtotal = product.precoVenda * item.quantidade;
       subtotal += itemSubtotal;
@@ -592,6 +568,14 @@ export const db = {
         precoUnitario: product.precoVenda,
         subtotal: itemSubtotal
       });
+    }
+
+    if (stockUpdates.length > 0) {
+      try {
+        await sql.transaction(
+          stockUpdates.map((u) => sql`UPDATE products SET estoque = ${u.estoque} WHERE id = ${u.id}`)
+        );
+      } catch (err) {}
     }
 
     const valorInstalacao = salePayload.valorInstalacao || 0;
@@ -643,20 +627,15 @@ export const db = {
 
   // USUÁRIOS (GERENCIAMENTO COMPLETO NEON DB E LOCAL)
   async getUsers(): Promise<User[]> {
+    const sql = getSql();
     try {
-      await initNeonTables();
-      const res = await sql`SELECT * FROM users ORDER BY created_at ASC`;
-      if (res && res.length > 0) {
-        return res.map((r: any) => ({
-          id: r.id,
-          nome: r.nome,
-          email: r.email,
-          matricula: r.matricula,
-          senhaHash: r.senha_hash,
-          role: r.role as Role,
-          ativo: r.ativo,
-          createdAt: r.created_at
-        }));
+      const res = await sql`
+        SELECT id, nome, email, matricula, senha_hash, role, ativo, created_at
+        FROM users
+        ORDER BY created_at ASC
+      `;
+      if (Array.isArray(res) && res.length > 0) {
+        return res.map(mapUserRow);
       }
     } catch (err) {}
 
@@ -665,11 +644,26 @@ export const db = {
   },
 
   async getUserByEmail(email: string): Promise<User | null> {
-    const users = await this.getUsers();
-    return users.find((u: User) => u.email.toLowerCase() === email.toLowerCase()) || null;
+    const sql = getSql();
+    try {
+      const res = await sql`
+        SELECT id, nome, email, matricula, senha_hash, role, ativo, created_at
+        FROM users
+        WHERE LOWER(email) = LOWER(${email})
+        LIMIT 1
+      `;
+      if (Array.isArray(res) && res.length > 0) {
+        return mapUserRow(res[0]);
+      }
+      return null;
+    } catch (err) {}
+
+    const data = loadLocalData();
+    return data.users.find((u: User) => u.email.toLowerCase() === email.toLowerCase()) || null;
   },
 
   async createUser(user: Omit<User, 'id' | 'createdAt'>): Promise<User> {
+    const sql = getSql();
     const newUser: User = {
       ...user,
       id: 'usr-' + Date.now(),
@@ -677,7 +671,6 @@ export const db = {
     };
 
     try {
-      await initNeonTables();
       await sql`
         INSERT INTO users (id, nome, email, matricula, senha_hash, role, ativo, created_at)
         VALUES (${newUser.id}, ${newUser.nome}, ${newUser.email}, ${newUser.matricula}, ${newUser.senhaHash}, ${newUser.role}, ${newUser.ativo}, ${newUser.createdAt})
@@ -698,14 +691,19 @@ export const db = {
   },
 
   async updateUser(id: string, user: Partial<User>): Promise<User | null> {
+    const sql = getSql();
     try {
-      await initNeonTables();
-      if (user.nome) await sql`UPDATE users SET nome = ${user.nome} WHERE id = ${id}`;
-      if (user.email) await sql`UPDATE users SET email = ${user.email} WHERE id = ${id}`;
-      if (user.matricula) await sql`UPDATE users SET matricula = ${user.matricula} WHERE id = ${id}`;
-      if (user.senhaHash) await sql`UPDATE users SET senha_hash = ${user.senhaHash} WHERE id = ${id}`;
-      if (user.role) await sql`UPDATE users SET role = ${user.role} WHERE id = ${id}`;
-      if (user.ativo !== undefined) await sql`UPDATE users SET ativo = ${user.ativo} WHERE id = ${id}`;
+      await sql`
+        UPDATE users
+        SET
+          nome = COALESCE(${user.nome ?? null}, nome),
+          email = COALESCE(${user.email ?? null}, email),
+          matricula = COALESCE(${user.matricula ?? null}, matricula),
+          senha_hash = COALESCE(${user.senhaHash ?? null}, senha_hash),
+          role = COALESCE(${user.role ?? null}, role),
+          ativo = COALESCE(${user.ativo ?? null}, ativo)
+        WHERE id = ${id}
+      `;
     } catch (err) {}
 
     const data = loadLocalData();
@@ -719,8 +717,8 @@ export const db = {
   },
 
   async deleteUser(id: string): Promise<boolean> {
+    const sql = getSql();
     try {
-      await initNeonTables();
       await sql`DELETE FROM users WHERE id = ${id}`;
     } catch (err) {}
 

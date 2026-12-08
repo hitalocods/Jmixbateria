@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import { ProductsProvider } from "@/components/ProductsContext";
 
 export const metadata: Metadata = {
   title: "JMix Baterias 24h - Gestão de Estoque",
@@ -36,7 +37,7 @@ export default function RootLayout({
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
       </head>
       <body className="min-h-full flex flex-col bg-[#0a1120] text-slate-100 antialiased selection:bg-[#f99b1c] selection:text-slate-950">
-        {children}
+        <ProductsProvider>{children}</ProductsProvider>
       </body>
     </html>
   );
